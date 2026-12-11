@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { X, Lock } from 'lucide-react';
+import { X, Lock, Eye, EyeOff } from 'lucide-react';
 import { supabase } from './supabase';
 
 type Profile = { username: string | null; role: string } | null;
@@ -75,6 +75,7 @@ export function AuthModal({ auth, onClose }: { auth: Auth; onClose: () => void }
   const [terms, setTerms] = useState(false);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
 
   const submit = async () => {
     setMsg('');
@@ -99,7 +100,7 @@ export function AuthModal({ auth, onClose }: { auth: Auth; onClose: () => void }
     </> : <>
       <h2>{mode === 'in' ? 'Entrar' : 'Criar conta'}</h2>
       <label>E-mail<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
-      <label>Senha<input type="password" value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} /></label>
+      <label>Senha<div style={{ display: 'flex', gap: 6 }}><input style={{ flex: 1 }} type={show ? 'text' : 'password'} value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} /><button type="button" className="secondary" title={show ? 'Esconder senha' : 'Ver senha'} onClick={() => setShow(v => !v)}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
       {mode === 'up' && <>
         <label>Nome de usuário<input value={user} onChange={e => setUser(e.target.value)} maxLength={20} placeholder="Ex.: aventureiro_01" /></label>
         <label>Gênero<select value={gender} onChange={e => setGender(e.target.value)}><option>Masculino</option><option>Feminino</option><option>Prefiro não identificar</option></select></label>

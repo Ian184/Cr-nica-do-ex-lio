@@ -17,3 +17,30 @@
 /* Crônicas do Exílio v1.2 — CMS de conteúdo e módulos */
 .cms-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}.cms-list{display:flex;flex-direction:column;gap:8px;margin-top:18px}.cms-item{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:12px;border:1px solid #ffffff1c;border-radius:8px;background:#111318}.cms-item b{display:block;font-size:12px}.cms-item p{font-size:11px;color:#aaa;line-height:1.55;margin:6px 0 0;white-space:pre-wrap}.cms-item small{display:block;color:#9d8c68;font-size:10px;margin-bottom:5px}.module-row{display:grid;grid-template-columns:34px minmax(0,1fr) 36px;gap:8px;align-items:center;margin:8px 0}.module-row input{background:#111318;border:1px solid #ffffff28;color:#eee;border-radius:7px;padding:10px;min-width:0}.module-index{font-size:10px;color:#9b8b6b;text-align:center}.danger-icon{background:#51262622!important;border:1px solid #9b454555!important;color:#e9a2a2!important;padding:8px!important}.link-button{display:inline-flex;align-items:center;gap:7px;text-decoration:none;color:inherit}.community-post{border-top:1px solid #ffffff1c;padding:12px 0}.community-post small{font-size:10px;color:#9c8a66}.community-post h4{margin:5px 0;font-size:13px}.community-post p{font-size:11px;color:#aaa;line-height:1.55;white-space:pre-wrap}.credit-row{display:flex;justify-content:space-between;gap:20px;padding:12px 0;border-top:1px solid #ffffff1c}.credit-row b{font-size:12px}.credit-row span{font-size:11px;color:#aaa;text-align:right}
 @media(max-width:900px){.cms-grid{grid-template-columns:1fr}}
+
+/* v1.9 */
+.brand-mark.img{border:0;overflow:hidden;padding:0}
+.brand-mark img{width:100%;height:100%;object-fit:cover;display:block}
+.hero-art img{width:100%;height:100%;object-fit:cover;display:block}
+.hero-art{display:block}
+.systems-wide .page-title,.systems-wide .searchbar{max-width:none}
+.systems-bar{display:flex;gap:12px;align-items:center;max-width:620px}
+.systems-bar .searchbar{flex:1;margin:24px 0}
+.view-toggle{display:flex;gap:6px}
+.view-toggle button{border:1px solid #ffffff2c;background:none;color:#bcb7ae;border-radius:8px;padding:9px 10px;display:grid;place-items:center}
+.view-toggle button.chosen{border-color:var(--accent);color:var(--accent)}
+.system-list{display:grid;gap:14px}
+.system-list.grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.system-list.grid .system-card,.system-list.list .system-card{max-width:none;margin:0}
+.system-list.list{grid-template-columns:1fr;max-width:820px}
+.system-list.list .system-card{display:flex;align-items:center}
+.system-list.list .card-art{height:76px;width:140px;flex:none}
+.system-list.list .card-copy{flex:1}
+.book-toc button.active,.consult-nav button.active{color:var(--accent)}
+.consult-hit{display:block;width:100%;text-align:left;background:#ffffff08;border:1px solid #ffffff18;border-radius:8px;padding:10px;margin-bottom:8px;color:#ddd}
+.consult-hit span{display:block;font-size:12px;color:#999;margin-top:4px}
+.media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:10px}
+.media-item{display:flex;flex-direction:column;gap:4px;background:#ffffff08;border:1px solid #ffffff16;border-radius:10px;padding:8px}
+.media-item img{width:100%;height:100px;object-fit:contain;background:#0006;border-radius:6px}
+.media-item .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.media-item .row button{padding:5px 8px;font-size:11px}

@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { uploadImage } from './media';
 
-export type Published = { data: any; systems: string[]; systemPages: any; faqItems: any[]; credits: any[]; posts: any[]; communityUrl: string };
+export type Published = { data: any; systems: string[]; systemPages: any; faqItems: any[]; credits: any[]; posts: any[]; communityUrl: string; books?: any };
 
 // Lê o conteúdo publicado pelo proprietário (qualquer visitante pode ler).
 export async function fetchPublished(): Promise<{ site?: Published; sheets?: any[] }> {

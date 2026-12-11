@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Lock, Unlock, ArrowUp, ArrowDown, Pencil, Eraser, MousePointer2, Trash2, UserPlus, SkipForward, Grid3x3, Dices, Eye, EyeOff, Hand, Users, Copy, LogOut } from 'lucide-react';
+import { ImagePlus, Lock, Unlock, ArrowUp, ArrowDown, Pencil, Eraser, MousePointer2, Trash2, UserPlus, SkipForward, Grid3x3, Dices, Eye, EyeOff, Hand, Users, Copy, LogOut, Calculator, Square } from 'lucide-react';
 import { useRoom, newCode } from './room';
 import { uploadImage, uploadState } from './media';
 
-type Layer = { id: string; kind: 'img' | 'token'; src: string; name: string; x: number; y: number; w: number; h: number; rot: number; locked: boolean; owner?: string };
+type Layer = { id: string; kind: 'img' | 'token'; src: string; name: string; x: number; y: number; w: number; h: number; rot: number; locked: boolean; owner?: string; snap?: boolean; color?: string };
 type Member = { id: string; name: string; init: number; img: string; master: boolean; sheetId?: string; sheetData?: Record<string, string> };
 type SheetLite = { id?: string; name: string; blocks: { id: string; type: string; x: number; y: number; w: number; h: number; content: string; title?: string }[] };
 type Roll = { id: string; who: string; text: string; total: number; secret: boolean; crit: boolean; sides: number };
@@ -13,11 +13,58 @@ type Tool = 'move' | 'pen' | 'erase';
 const KEY = 'cronicas-mesa-v1';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const DICE = [2, 4, 6, 8, 10, 12, 20, 100];
+const ZMIN = 0.02, ZMAX = 20;
 const COLORS = ['#ffffff', '#ff5252', '#ffb74d', '#ffee58', '#66bb6a', '#4fc3f7', '#ba68c8', '#000000'];
 const safe = (u: string) => (u.startsWith('data:') && u.length > 50000 ? '' : u); // imagem local grande não cabe no Realtime
 
 function load(): any { try { return JSON.parse(localStorage.getItem(KEY) || 'null') || {}; } catch { return {}; } }
 const GM: Member = { id: 'gm', name: 'Mestre', init: 0, img: '', master: true };
+
+
+function evalExpr(src: string): number | null {
+  const s = src.replace(/\s+/g, '').replace(/,/g, '.').replace(/×/g, '*').replace(/÷/g, '/');
+  let i = 0;
+  function num(): number | null { const m = /^(\d+\.?\d*|\.\d+)/.exec(s.slice(i)); if (!m) return null; i += m[0].length; return parseFloat(m[0]); }
+  function fac(): number | null {
+    if (s[i] === '-') { i++; const v = fac(); return v === null ? null : -v; }
+    if (s[i] === '+') { i++; return fac(); }
+    if (s[i] === '(') { i++; const v = expr(); if (v === null || s[i] !== ')') return null; i++; return v; }
+    return num();
+  }
+  function term(): number | null {
+    let v = fac(); if (v === null) return null;
+    while (s[i] === '*' || s[i] === '/') { const op = s[i++]; const r = fac(); if (r === null) return null; v = op === '*' ? v * r : v / r; }
+    return v;
+  }
+  function expr(): number | null {
+    let v = term(); if (v === null) return null;
+    while (s[i] === '+' || s[i] === '-') { const op = s[i++]; const r = term(); if (r === null) return null; v = op === '+' ? v + r : v - r; }
+    return v;
+  }
+  if (!s) return null;
+  const v = expr();
+  return v !== null && i === s.length && isFinite(v) ? v : null;
+}
+
+function Calc({ onClose }: { onClose: () => void }) {
+  const [e, setE] = useState('');
+  const [h, setH] = useState('');
+  const add = (t: string) => { setE(x => x + t); setH(''); };
+  const eq = () => { const v = evalExpr(e); if (v === null) { setH('Erro'); return; } setH(e + ' ='); setE(String(Number(v.toFixed(8)))); };
+  const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '-', '0', '.', '(', ')'];
+  return <div className="mesa-ui mesa-calc">
+    <div className="row"><b>Calculadora</b><button onClick={onClose}>×</button></div>
+    <small className="hist">{h || ' '}</small>
+    <input value={e} placeholder="2*(3+4)" onChange={ev => { setE(ev.target.value); setH(''); }} onKeyDown={ev => ev.key === 'Enter' && eq()} />
+    <div className="keys">
+      {keys.map(k => <button key={k} onClick={() => add(k)}>{k}</button>)}
+      <button onClick={() => { setE(''); setH(''); }}>C</button>
+      <button onClick={() => setE(x => x.slice(0, -1))}>⌫</button>
+      <button onClick={() => add('+')}>+</button>
+      <button className="on" onClick={eq}>=</button>
+    </div>
+  </div>;
+}
 
 type Props = { sheets: SheetLite[]; onOpenEditor: () => void; visible: boolean; userName: string; canHost: boolean; initialCode: string };
 
@@ -64,13 +111,19 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
   const membersRef = useRef(members); membersRef.current = members;
   const allowRef = useRef(allowDraw); allowRef.current = allowDraw;
   const stateRef = useRef<any>({});
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<any>(null);
+  const [formula, setFormula] = useState('');
+  const [calc, setCalc] = useState(false);
   const editing = useRef<{ mid: string; until: number } | null>(null);
   const [tblEdit, setTblEdit] = useState<string | null>(null);
 
   // ---------- sala (multiplayer) ----------
   const pushState = () => {
     const s = stateRef.current;
-    roomRef.current?.send('state', { layers: s.layers.map((l: Layer) => ({ ...l, src: safe(l.src) })), members: s.members.map((m: Member) => ({ ...m, img: safe(m.img) })), turn: s.turn, grid: s.grid, allowDraw: s.allowDraw, sheets: s.sheets });
+    const body = { layers: s.layers.map((l: Layer) => ({ ...l, src: safe(l.src) })), members: s.members.map((m: Member) => ({ ...m, img: safe(m.img) })), turn: s.turn, grid: s.grid, allowDraw: s.allowDraw, sheets: s.sheets };
+    if (JSON.stringify(body).length > 240000) { setMsg(`A mesa está grande demais para sincronizar (${s.layers.length} peças). Reduza as peças ou junte blocos em uma imagem só.`); return; }
+    roomRef.current?.send('state', body);
   };
   const pushStrokes = () => {
     let buf: Stroke[] = [], n = 0, first = true;
@@ -209,6 +262,15 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
     if ((e.target as HTMLElement).closest('.mesa-ui')) return;
     const lid = (e.target as HTMLElement).closest('[data-lid]')?.getAttribute('data-lid');
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2) { // dois dedos: pinça (imagem selecionada = muda o tamanho; senão = zoom do mapa)
+      drag.current = null; cur.current = null; draw();
+      const [a, b] = [...pointers.current.values()]; const r = stage.current!.getBoundingClientRect();
+      const L = gm && sel ? layersRef.current.find(l => l.id === sel && !l.locked) : undefined;
+      pinch.current = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, v0: view, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, layer: L ? { id: L.id, w: L.w, kind: L.kind } : null };
+      return;
+    }
+    if (pointers.current.size > 2) return;
     if (tool !== 'move') { if (!canDraw) return; cur.current = { color, size: size / view.z, erase: tool === 'erase', pts: [toWorld(e)] }; draw(); return; }
     const L = layers.find(l => l.id === lid);
     if (L) {
@@ -217,6 +279,18 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
     } else { setSel(null); drag.current = { type: 'pan', sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y }; }
   };
   const onMove = (e: React.PointerEvent) => {
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const P = pinch.current;
+    if (P && pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()]; const k = (Math.hypot(a.x - b.x, a.y - b.y) || 1) / P.d0;
+      if (P.layer) { const w = Math.max(P.layer.kind === 'token' ? 20 : 1, Math.min(P.layer.kind === 'token' ? 1200 : 40000, P.layer.w * k)); upd(P.layer.id, { w, h: w }); }
+      else {
+        const r = stage.current!.getBoundingClientRect(); const z = Math.max(ZMIN, Math.min(ZMAX, P.v0.z * k)); const kk = z / P.v0.z;
+        const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+        setView({ z, x: mx - (P.mx - P.v0.x) * kk, y: my - (P.my - P.v0.y) * kk });
+      }
+      return;
+    }
     if (cur.current) { cur.current.pts.push(toWorld(e)); draw(); return; }
     const d = drag.current; if (!d) return;
     const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
@@ -227,7 +301,8 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
       if (inRoom && Date.now() - lastMove.current > 60) { lastMove.current = Date.now(); room.send('move', { id: d.id, x, y }); }
     }
   };
-  const onUp = () => {
+  const onUp = (e?: React.PointerEvent) => {
+    if (e) { pointers.current.delete(e.pointerId); if (pinch.current) { if (pointers.current.size < 2) pinch.current = null; return; } }
     if (cur.current) {
       const s = cur.current; cur.current = null;
       const q: Stroke = { ...s, pts: s.pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as [number, number]) };
@@ -238,7 +313,7 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
       const L = layersRef.current.find(l => l.id === d.id);
       if (L) {
         let { x, y } = L;
-        if (grid > 0 && L.kind === 'token') { x = Math.round(x / grid) * grid; y = Math.round(y / grid) * grid; setLayers(ls => ls.map(l => l.id === d.id ? { ...l, x, y } : l)); }
+        if (grid > 0 && (L.snap ?? L.kind === 'token')) { x = Math.round(x / grid) * grid; y = Math.round(y / grid) * grid; setLayers(ls => ls.map(l => l.id === d.id ? { ...l, x, y } : l)); }
         if (inRoom) room.send('move', { id: d.id, x, y });
       }
     }
@@ -250,7 +325,7 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
       if ((e.target as HTMLElement).closest('.log')) return;
       e.preventDefault();
       const r = el.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top;
-      setView(v => { const z = Math.max(0.2, Math.min(4, v.z * (e.deltaY < 0 ? 1.1 : 0.9))); const k = z / v.z; return { z, x: mx - (mx - v.x) * k, y: my - (my - v.y) * k }; });
+      setView(v => { const z = Math.max(ZMIN, Math.min(ZMAX, v.z * (e.deltaY < 0 ? 1.1 : 0.9))); const k = z / v.z; return { z, x: mx - (mx - v.x) * k, y: my - (my - v.y) * k }; });
     };
     el.addEventListener('wheel', h, { passive: false });
     return () => el.removeEventListener('wheel', h);
@@ -270,21 +345,49 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
       if (kind === 'token') setMembers(m => [...m, { id: l.id, name: l.name, init: 0, img: src, master: false }]);
     } catch { setMsg('Não foi possível enviar a imagem.'); }
   };
+  const [blockColor, setBlockColor] = useState('#8d6e63');
+  const addBlock = () => {
+    if (!gm) return;
+    const sz = grid || 50, cx = (stage.current!.clientWidth / 2 - view.x) / view.z, cy = (stage.current!.clientHeight / 2 - view.y) / view.z;
+    const x = grid > 0 ? Math.round((cx - sz / 2) / grid) * grid : cx - sz / 2, y = grid > 0 ? Math.round((cy - sz / 2) / grid) * grid : cy - sz / 2;
+    const l: Layer = { id: uid(), kind: 'img', src: '', name: 'Bloco', color: blockColor, x, y, w: sz, h: sz, rot: 0, locked: false, snap: true };
+    setLayers(a => [...a, l]); setSel(l.id);
+  };
+  const dup = (id: string) => setLayers(a => { const L = a.find(l => l.id === id); if (!L) return a; const n: Layer = { ...L, id: uid(), x: L.x + (grid || L.w), locked: false }; setSel(n.id); return [...a, n]; });
   const upd = (id: string, p: Partial<Layer>) => setLayers(a => a.map(l => l.id === id ? { ...l, ...p } : l));
   const order = (id: string, dir: 1 | -1) => setLayers(a => { const i = a.findIndex(l => l.id === id), j = i + dir; if (i < 0 || j < 0 || j >= a.length) return a; const b = [...a]; [b[i], b[j]] = [b[j], b[i]]; return b; });
   const del = (id: string) => { setLayers(a => a.filter(l => l.id !== id)); setMembers(m => m.filter(x => x.id !== id || x.master)); setSel(null); };
   const S = gm ? layers.find(l => l.id === sel) : undefined;
 
   // ---------- dados ----------
-  const roll = (sides: number) => {
-    const n = Math.max(1, Math.min(50, count)), rs = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * sides));
-    const total = rs.reduce((a, b) => a + b, 0), isSecret = master && secret;
-    const natural = sides >= 4 && rs.some(r => r === sides);
-    const r: Roll = { id: uid(), who: inRoom ? room.info!.name : master ? 'Mestre' : 'Jogador', text: `${n}d${sides}${n > 1 ? ' [' + rs.join(', ') + ']' : ''}`, total, secret: isSecret, crit: natural, sides };
+  type Term = { n: number; s: number; sign: 1 | -1 };
+  const doRoll = (terms: Term[], mod: number) => {
+    const res = terms.map(t => ({ ...t, rs: Array.from({ length: t.n }, () => 1 + Math.floor(Math.random() * t.s)) }));
+    const total = res.reduce((acc, t) => acc + t.sign * t.rs.reduce((x, y) => x + y, 0), mod);
+    const isSecret = master && secret;
+    const hits = res.filter(t => t.sign === 1 && t.s >= 4 && t.rs.some(v => v === t.s));
+    const critSides = hits.length ? Math.max(...hits.map(t => t.s)) : 0;
+    const multi = res.length > 1;
+    const text = res.map((t, i) => (i ? (t.sign < 0 ? ' - ' : ' + ') : (t.sign < 0 ? '-' : '')) + `${t.n}d${t.s}${t.n > 1 || multi ? ' [' + t.rs.join(', ') + ']' : ''}`).join('') + (mod ? (mod > 0 ? ' + ' : ' - ') + Math.abs(mod) : '');
+    const r: Roll = { id: uid(), who: inRoom ? room.info!.name : master ? 'Mestre' : 'Jogador', text, total, secret: isSecret, crit: critSides > 0, sides: critSides };
     setRolls(a => [r, ...a].slice(0, 50));
-    if (natural && !isSecret) setCrit({ v: sides, d: sides });
+    if (critSides > 0 && !isSecret) setCrit({ v: critSides, d: critSides });
     if (inRoom && !isSecret) room.send('roll', r);
   };
+  const roll = (sides: number) => doRoll([{ n: Math.max(1, Math.min(50, count)), s: sides, sign: 1 }], 0);
+  const parseFormula = (src: string): { terms: Term[]; mod: number } | null => {
+    const f = src.replace(/\s+/g, '').replace(/,/g, '+').toLowerCase(); if (!f) return null;
+    const re = /([+-]?)(?:(\d*)d(\d+)|(\d+))/y; let i = 0, mod = 0; const terms: Term[] = [];
+    while (i < f.length) {
+      re.lastIndex = i; const m = re.exec(f); if (!m) return null;
+      if (i > 0 && !m[1]) return null; i = re.lastIndex;
+      const sign: 1 | -1 = m[1] === '-' ? -1 : 1;
+      if (m[3]) { const n = m[2] ? +m[2] : 1, sd = +m[3]; if (n < 1 || n > 50 || sd < 2 || sd > 1000) return null; terms.push({ n, s: sd, sign }); }
+      else mod += sign * +m[4];
+    }
+    return terms.length > 0 && terms.length <= 8 ? { terms, mod } : null;
+  };
+  const rollFormula = () => { const p = parseFormula(formula); if (!p) { setMsg('Fórmula inválida. Exemplo: 1d4+1d8+2'); return; } doRoll(p.terms, p.mod); };
 
   // ---------- iniciativa ----------
   const sorted = [...members].sort((a, b) => b.init - a.init);
@@ -313,10 +416,10 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
     <div className="mesa-stage" ref={stage} style={{ touchAction: 'none', cursor: tool === 'move' ? 'grab' : 'crosshair' }}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       <div className="mesa-world" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.z})` }}>
-        {showGrid && grid > 0 && <div className="mesa-grid" style={{ backgroundSize: `${grid}px ${grid}px` }} />}
+        {showGrid && grid > 0 && grid * view.z >= 4 && <div className="mesa-grid" style={{ backgroundSize: `${grid}px ${grid}px` }} />}
         {layers.map(l => <div key={l.id} data-lid={l.id} className={'mesa-layer ' + l.kind + (sel === l.id ? ' sel' : '')}
           style={{ left: l.x, top: l.y, width: l.w, height: l.h, transform: `rotate(${l.rot}deg)`, pointerEvents: tool === 'move' ? 'auto' : 'none' }}>
-          {l.src && <img src={l.src} alt={l.name} draggable={false} />}{l.locked && <Lock size={12} className="lk" />}
+          {l.color ? <div style={{ width: '100%', height: '100%', background: l.color }} /> : l.src && <img src={l.src} alt={l.name} draggable={false} />}{l.locked && <Lock size={12} className="lk" />}
         </div>)}
       </div>
       <canvas ref={cvs} className="mesa-canvas" />
@@ -340,10 +443,13 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
           <span className="sep" />
           <button title="Adicionar imagem/mapa" onClick={() => imgIn.current?.click()}><ImagePlus size={16} /></button>
           <button title="Novo token" onClick={() => tokIn.current?.click()}><UserPlus size={16} /></button>
+          <button title="Novo bloco de cor (do tamanho da grade)" onClick={addBlock}><Square size={16} /></button>
+          <input type="color" value={blockColor} title="Cor do bloco" onChange={e => setBlockColor(e.target.value)} style={{ width: 30, height: 26, padding: 0, border: 0, background: 'none' }} />
           <input type="number" min={0} max={300} value={grid} title="Tamanho da grade (px, 0 = sem encaixe)" onChange={e => setGrid(Math.max(0, +e.target.value))} />
         </>}
         <button className={showGrid ? 'on' : ''} title="Grade" onClick={() => setShowGrid(v => !v)}><Grid3x3 size={16} /></button>
         <button title="Centralizar" onClick={() => setView({ x: 0, y: 0, z: 1 })}><Hand size={16} /></button>
+        <button className={calc ? 'on' : ''} title="Calculadora" onClick={() => setCalc(v => !v)}><Calculator size={16} /></button>
         <input ref={imgIn} hidden type="file" accept="image/*" onChange={e => { addLayer('img', e.target.files?.[0]); e.target.value = ''; }} />
         <input ref={tokIn} hidden type="file" accept="image/*" onChange={e => { addLayer('token', e.target.files?.[0]); e.target.value = ''; }} />
       </div>
@@ -353,7 +459,13 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
         <button title={S.locked ? 'Destravar' : 'Travar'} onClick={() => upd(S.id, { locked: !S.locked })}>{S.locked ? <Unlock size={15} /> : <Lock size={15} />}</button>
         <button title="Trazer para frente" onClick={() => order(S.id, 1)}><ArrowUp size={15} /></button>
         <button title="Enviar para trás" onClick={() => order(S.id, -1)}><ArrowDown size={15} /></button>
-        <label>Tam<input type="range" min={20} max={1200} value={S.w} onChange={e => upd(S.id, { w: +e.target.value, h: +e.target.value })} /></label>
+        <label>Tam{S.kind === 'token'
+          ? <input type="range" min={20} max={1200} value={S.w} onChange={e => upd(S.id, { w: +e.target.value, h: +e.target.value })} />
+          : <input type="range" min={0} max={100} value={Math.round(Math.log(Math.max(1, S.w) / 2) / Math.log(20000) * 100)} onChange={e => { const v = Math.round(2 * Math.pow(20000, +e.target.value / 100)); upd(S.id, { w: v, h: v }); }} />}
+          <input type="number" min={1} max={S.kind === 'token' ? 1200 : 40000} value={Math.round(S.w)} onChange={e => { const v = Math.max(1, +e.target.value || 1); upd(S.id, { w: v, h: v }); }} style={{ width: 70 }} />{grid > 0 && <small>{Math.round(S.w / grid * 10) / 10} casas</small>}</label>
+        <label className="chk"><input type="checkbox" checked={S.snap ?? S.kind === 'token'} onChange={e => upd(S.id, { snap: e.target.checked })} /> Encaixar na grade</label>
+        {S.color !== undefined && <input type="color" value={S.color} onChange={e => upd(S.id, { color: e.target.value })} style={{ width: 30, height: 26, padding: 0, border: 0, background: 'none' }} />}
+        {S.kind === 'img' && <button title="Duplicar" onClick={() => dup(S.id)}><Copy size={15} /></button>}
         <label>Giro<input type="range" min={0} max={359} value={S.rot} onChange={e => upd(S.id, { rot: +e.target.value })} /></label>
         {inRoom && S.kind === 'token' && <label>Dono<select value={S.owner || ''} onChange={e => upd(S.id, { owner: e.target.value || undefined })}><option value="">Só o mestre</option>{room.peers.filter(p => !p.host).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
         <button title="Excluir" onClick={() => del(S.id)}><Trash2 size={15} /></button>
@@ -380,6 +492,8 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
         </>}
       </div>
 
+      {calc && <Calc onClose={() => setCalc(false)} />}
+
       <div className="mesa-ui mesa-dice">
         <div className="row">
           {!inRoom && <button className={asMaster ? 'on' : ''} onClick={() => setAsMaster(v => !v)} title="Alternar Mestre / Jogador">{asMaster ? 'Mestre' : 'Jogador'}</button>}
@@ -388,6 +502,7 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
         </div>
         <div className="row">{DICE.map(d => <button key={d} onClick={() => roll(d)}>{d === 2 ? 'd2 🪙' : 'd' + d}</button>)}</div>
         <div className="row"><label>dX<input type="number" min={2} max={1000} value={custom} onChange={e => setCustom(Math.max(2, +e.target.value))} /></label><button onClick={() => roll(custom)}><Dices size={14} /> Rolar d{custom}</button></div>
+        <div className="row"><input className="fx" placeholder="1d4+1d8+2" value={formula} onChange={e => setFormula(e.target.value)} onKeyDown={e => e.key === 'Enter' && rollFormula()} /><button onClick={rollFormula}>Rolar fórmula</button></div>
         <div className="log">{rolls.filter(r => !r.secret || master).slice(0, 6).map(r => <div key={r.id} className={r.crit ? 'c' : ''}>{r.secret && '🔒 '}<b>{r.who}</b> {r.text} = <b>{r.total}</b>{r.crit && ' ★'}</div>)}</div>
       </div>
     </div>
