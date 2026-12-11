@@ -1,0 +1,245 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen, Search, Home, Library, Users, Info, CircleHelp, Shield,
+  Settings, Palette, ImagePlus, Type, Table2, SquarePlus, Trash2,
+  Save, Eye, Pencil, ChevronRight, ChevronLeft, LayoutDashboard,
+  FileText, Download, Upload, Move, Columns3, LockKeyhole, Sparkles,
+  Plus, X, Check, Menu, PanelLeft, RefreshCw, AlertTriangle, ExternalLink
+} from 'lucide-react';
+import MesaDigital from './MesaDigital';
+import { useAuth, AuthModal, AdminAccess, LockCard } from './auth';
+import { fetchPublished, publishAll } from './content';
+import './mesa.css';
+
+type Page = 'home' | 'systems' | 'community' | 'about' | 'faq' | 'system' | 'god' | 'mesa' | 'locked';
+type Block = { id:string; type:'text'|'heading'|'image'|'table'|'field'; x:number; y:number; w:number; h:number; content:string; title?:string };
+type Sheet = { id?:string; name:string; blocks:Block[] };
+type SystemPage = { subtitle:string; description:string; cover:string; background:string };
+type FAQItem = {id:string; question:string; answer:string};
+type CreditItem = {id:string; name:string; role:string};
+type CommunityPost = {id:string; title:string; body:string; date:string};
+type SiteData = {
+  siteName:string; heroTitle:string; heroText:string; accent:string;
+  systemName:string; systemSubtitle:string; systemDescription:string;
+  systemCoverImage:string; systemBackgroundImage:string; backgroundBlur:number; backgroundOpacity:number; backgroundFadeDistance:number;
+  communityText:string; reportText:string; reportContact:string; aboutText:string;
+};
+const STORAGE = 'cronicas-exilio-v1';
+const defaultData: SiteData = {
+  siteName:'Crônicas do Exílio',
+  heroTitle:'Histórias que merecem ser vividas.',
+  heroText:'Descubra sistemas de RPG, conheça seus universos e construa suas próprias jornadas.',
+  accent:'#d9b76d',
+  systemName:'Cavalo, China e Império',
+  systemSubtitle:'Um sistema independente de RPG',
+  systemDescription:'Sistema completo e jogável. Esta área será preenchida com o material original, preservando suas regras e organização.',
+  systemCoverImage:'', systemBackgroundImage:'', backgroundBlur:8, backgroundOpacity:0.32, backgroundFadeDistance:850,
+  communityText:'Um espaço para comunicados, novidades, contato e conversas organizadas sobre os sistemas.',
+  aboutText:'Crônicas do Exílio reúne sistemas independentes de RPG, preservando a identidade e as regras de cada criação.',
+  reportText:'Canal para informar erros, exploits e problemas de conteúdo.', reportContact:''
+};
+const initialBlocks:Block[] = [
+  {id:'b1',type:'heading',x:5,y:5,w:90,h:12,content:'FICHA DE PERSONAGEM'},
+  {id:'b2',type:'image',x:5,y:22,w:23,h:36,content:'',title:'Retrato do personagem'},
+  {id:'b3',type:'field',x:32,y:22,w:62,h:10,content:'Nome do personagem',title:'Nome'},
+  {id:'b4',type:'field',x:32,y:35,w:29,h:10,content:'Jogador',title:'Jogador'},
+  {id:'b5',type:'field',x:64,y:35,w:30,h:10,content:'Nível',title:'Nível'},
+  {id:'b6',type:'table',x:5,y:63,w:89,h:25,content:'Atributo|Valor\\nForça|0\\nAgilidade|0\\nIntelecto|0',title:'Atributos'}
+];
+const initialSheet:Sheet = {name:'Ficha de personagem — modelo inicial',blocks:initialBlocks};
+function readSaved():any {
+  try { const raw=localStorage.getItem(STORAGE); return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+function uid(){ return Math.random().toString(36).slice(2,9); }
+
+export default function App(){
+  const saved=useMemo(readSaved,[]);
+  const [data,setData]=useState<SiteData>({...defaultData,...(saved?.data || {})});
+  const [page,setPage]=useState<Page>(()=>/^#mesa=/i.test(window.location.hash)?'mesa':'home');
+  const [menuOpen,setMenuOpen]=useState(false);
+  const [bookMode,setBookMode]=useState<'book'|'consult'>('book');
+  const [scrollFade,setScrollFade]=useState(1);
+  const coverRef=useRef<HTMLInputElement>(null);
+  const backgroundRef=useRef<HTMLInputElement>(null);
+  const [godTab,setGodTab]=useState('overview');
+  const [draft,setDraft]=useState<SiteData>({...defaultData,...(saved?.draft || {})});
+  const [sheet,setSheet]=useState<Sheet>(saved?.sheet || initialSheet);
+  const [selected,setSelected]=useState<string|null>(null);
+  const [query,setQuery]=useState('');
+  const [notice,setNotice]=useState('');
+  const [showAccount,setShowAccount]=useState(false);
+  const [username,setUsername]=useState(saved?.username || '');
+  const [gender,setGender]=useState('Prefiro não identificar');
+  const [accepted,setAccepted]=useState(false);
+  const [library,setLibrary]=useState<Sheet[]>(saved?.library || []);
+  const [systemPages,setSystemPages]=useState<Record<string,Partial<SystemPage>>>(saved?.systemPages || {});
+  const [editSys,setEditSys]=useState('');
+  const otherRef=useRef<HTMLInputElement>(null);
+  const otherKind=useRef<'cover'|'background'>('cover');
+  const [systems,setSystems]=useState<string[]>(Array.from(new Set(['Cavalo, China e Império','Jornada de Sangue','O Rei de Amarelo','The Boys','Runeterra','Sense Life',...(saved?.systems || [])])));
+  const [activeSystemName,setActiveSystemName]=useState('Cavalo, China e Império');
+  const [faqItems,setFaqItems]=useState<FAQItem[]>(saved?.faqItems || [
+    {id:'faq1',question:'O acesso será pago?',answer:'A proposta é manter a plataforma e seus conteúdos gratuitos. A infraestrutura será escolhida priorizando planos gratuitos.'},
+    {id:'faq2',question:'Os sistemas compartilham regras?',answer:'Não. Cada RPG possui regras, fichas, mecânicas e versões independentes.'},
+    {id:'faq3',question:'Posso editar as fichas?',answer:'A plataforma terá ferramentas para criar e configurar fichas próprias de cada sistema.'},
+    {id:'faq4',question:'O conteúdo já está completo?',answer:'A plataforma está sendo estruturada. Os documentos originais serão cadastrados sem alterações silenciosas.'}
+  ]);
+  const [credits,setCredits]=useState<CreditItem[]>(saved?.credits || []);
+  const [posts,setPosts]=useState<CommunityPost[]>(saved?.posts || []);
+  const [communityUrl,setCommunityUrl]=useState(saved?.communityUrl || '');
+  const [newFaqQuestion,setNewFaqQuestion]=useState('');
+  const [newFaqAnswer,setNewFaqAnswer]=useState('');
+  const [newCreditName,setNewCreditName]=useState('');
+  const [newCreditRole,setNewCreditRole]=useState('');
+  const [newPostTitle,setNewPostTitle]=useState('');
+  const [newPostBody,setNewPostBody]=useState('');
+  const canvasRef=useRef<HTMLDivElement>(null);
+  const fileRef=useRef<HTMLInputElement>(null);
+  const auth=useAuth();
+  const [unpublished,setUnpublished]=useState(()=>!!localStorage.getItem('cronicas-dirty'));
+  const firstEdit=useRef(true); const applying=useRef(false);
+  useEffect(()=>{ if(firstEdit.current){firstEdit.current=false;return;} if(applying.current){applying.current=false;return;} localStorage.setItem('cronicas-dirty','1'); setUnpublished(true); },[data,systems,systemPages,faqItems,credits,posts,communityUrl,library]);
+  const applyContent=(site:any,sheetList?:any[])=>{ applying.current=true; if(site){setData({...defaultData,...site.data});setDraft({...defaultData,...site.data});setSystems(site.systems||[]);setSystemPages(site.systemPages||{});setFaqItems(site.faqItems||[]);setCredits(site.credits||[]);setPosts(site.posts||[]);setCommunityUrl(site.communityUrl||'');} if(sheetList)setLibrary(sheetList); localStorage.removeItem('cronicas-dirty'); setUnpublished(false); };
+  const reloadPublished=async()=>{ const r=await fetchPublished(); if(!r.site) return 'Ainda não há nada publicado.'; applyContent(r.site,r.sheets); return ''; };
+  const publishContent=async()=>{ const r=await publishAll({data,systems,systemPages,faqItems,credits,posts,communityUrl},library); if(!r.error) applyContent(r.site,r.sheets); return r.error; };
+  useEffect(()=>{ if(!auth.configured||!auth.ready||(auth.user&&!auth.profile)) return; if(auth.isOwner&&localStorage.getItem('cronicas-dirty')) return; reloadPublished(); },[auth.ready,auth.user?.id,auth.profile]);
+  const pageOf=(n:string):SystemPage=>n===data.systemName?{subtitle:data.systemSubtitle,description:data.systemDescription,cover:data.systemCoverImage,background:data.systemBackgroundImage}:{subtitle:'Módulo independente de RPG',description:'Este módulo está preparado para receber apresentação, regras, fichas, compêndios e versões pelo Modo Deus. Nenhum conteúdo de RPG foi inventado.',cover:'',background:'',...(systemPages[n]||{})};
+  const setSysPage=(n:string,p:Partial<SystemPage>)=>setSystemPages(x=>({...x,[n]:{...pageOf(n),...p}}));
+  const sp=pageOf(activeSystemName);
+  const editName=editSys&&systems.includes(editSys)?editSys:data.systemName;
+  const saveSheet=()=>{const id=sheet.id||Math.random().toString(36).slice(2,9);const f={...sheet,id};setSheet(f);setLibrary(l=>l.some(x=>x.id===id)?l.map(x=>x.id===id?f:x):[...l,f]);setNotice('Ficha salva na biblioteca.');};
+
+  const selectedBlock=sheet.blocks.find(b=>b.id===selected) || null;
+
+  useEffect(()=>{ localStorage.setItem(STORAGE,JSON.stringify({data,draft,sheet,username,systems,faqItems,credits,posts,communityUrl,library,systemPages})); },[data,draft,sheet,username,systems,faqItems,credits,posts,communityUrl,library,systemPages]);
+  useEffect(()=>{ if(page==='locked'&&!auth.locked)setPage('home'); },[auth.locked,page]);
+  useEffect(()=>{ document.body.style.overflow=page==='mesa'?'hidden':''; return ()=>{document.body.style.overflow='';}; },[page]);
+  useEffect(()=>{ if(notice){const t=window.setTimeout(()=>setNotice(''),3000);return()=>window.clearTimeout(t);} },[notice]);
+  useEffect(()=>{
+    const update=()=>{const distance=Math.max(1,data.backgroundFadeDistance||850);setScrollFade(Math.max(0,1-window.scrollY/distance));};
+    update();window.addEventListener('scroll',update,{passive:true});return()=>window.removeEventListener('scroll',update);
+  },[data.backgroundFadeDistance]);
+  const uploadSystemImage=(kind:'cover'|'background',file?:File)=>{
+    if(!file)return;
+    if(file.size>1_000_000){setNotice('Imagem acima de 1 MB. Escolha uma imagem menor para não lotar o armazenamento local.');return;}
+    const reader=new FileReader();reader.onload=()=>updateDraft(kind==='cover'?'systemCoverImage':'systemBackgroundImage',String(reader.result));reader.readAsDataURL(file);
+  };
+
+  const go=(p:Page)=>{if(p==='god'&&!auth.isOwner){setNotice('O Modo Deus é só para o proprietário.');return;}setPage(auth.locked&&p!=='home'&&!(p==='mesa'&&/^#mesa=/i.test(window.location.hash))?'locked':p);setMenuOpen(false);setSelected(null);window.scrollTo(0,0);setScrollFade(1);};
+  const updateDraft=<K extends keyof SiteData,>(key:K,value:SiteData[K])=>setDraft(d=>({...d,[key]:value}));
+  const publishDraft=()=>{setData(draft);setNotice('Alterações publicadas neste navegador.');};
+  const addBlock=(type:Block['type'])=>{
+    const b:Block={id:uid(),type,x:8+(sheet.blocks.length%3)*5,y:8+(sheet.blocks.length%5)*5,w:type==='image'?24:42,h:type==='table'?24:12,content:type==='heading'?'Novo título':type==='text'?'Digite seu texto':type==='field'?'Novo campo':'',title:type==='image'?'Imagem':type==='table'?'Tabela':'Elemento'};
+    setSheet(s=>({...s,blocks:[...s.blocks,b]}));setSelected(b.id);
+  };
+  const updateBlock=(id:string,patch:Partial<Block>)=>setSheet(s=>({...s,blocks:s.blocks.map(b=>b.id===id?{...b,...patch}:b)}));
+  const deleteBlock=(id:string)=>{setSheet(s=>({...s,blocks:s.blocks.filter(b=>b.id!==id)}));setSelected(null);};
+  const onDrop=(e:React.DragEvent<HTMLDivElement>)=>{
+    e.preventDefault();const id=e.dataTransfer.getData('text/plain');const rect=canvasRef.current?.getBoundingClientRect();if(!rect||!id)return;
+    const x=Math.max(0,Math.min(90,((e.clientX-rect.left)/rect.width)*100-8));
+    const y=Math.max(0,Math.min(90,((e.clientY-rect.top)/rect.height)*100-5));
+    updateBlock(id,{x,y});
+  };
+  const uploadImage=(e:React.ChangeEvent<HTMLInputElement>)=>{
+    const file=e.target.files?.[0];if(!file||!selectedBlock)return;
+    if(file.size>1_500_000){setNotice('Imagem acima de 1,5 MB. Reduza o arquivo antes de enviar.');return;}
+    const reader=new FileReader();reader.onload=()=>updateBlock(selectedBlock.id,{content:String(reader.result)});reader.readAsDataURL(file);
+  };
+  const createAccount=()=>{
+    const valid=/^[A-Za-z0-9@#%_.-]{3,20}$/.test(username);
+    if(!valid){setNotice('Nome: use 3 a 20 caracteres: letras, números, @ # % _ . -');return;}
+    if(!accepted){setNotice('Você precisa aceitar os termos demonstrativos.');return;}
+    setShowAccount(false);setNotice('Perfil demonstrativo salvo neste navegador.');
+  };
+  const navItems:[Page,string,React.ReactNode][]=[
+    ['home',data.siteName,<Home size={16}/>],['systems','Sistemas',<Library size={16}/>],
+    ['mesa','Mesa Digital',<Library size={16}/>],['community','Comunidade',<Users size={16}/>],['about','Sobre',<Info size={16}/>],['faq','FAQ',<CircleHelp size={16}/>]
+  ];
+  const searchText=(data.systemName+' '+data.systemDescription).toLowerCase().includes(query.toLowerCase());
+
+  return <div className="app" style={{'--accent':data.accent} as React.CSSProperties}>
+    <header className="topbar">
+      <button className="mobile-menu iconbtn" onClick={()=>setMenuOpen(v=>!v)}><Menu/></button>
+      <button className="brand" onClick={()=>go('home')}><span className="brand-mark">C</span><span>{data.siteName}</span></button>
+      <nav className={menuOpen?'nav open':'nav'}>
+        {navItems.slice(1).map(([p,label,icon])=><button key={p} onClick={()=>go(p)} className={page===p?'active':''}>{icon}{label}</button>)}
+      </nav>
+      <div className="top-actions">
+        <button className="account" onClick={()=>setShowAccount(true)}>{auth.configured?(auth.name||'Entrar'):(username || 'Entrar')}</button>
+        {auth.isOwner&&<button className="god-shortcut" onClick={()=>go('god')}><Shield size={16}/> Modo Deus</button>}
+      </div>
+    </header>
+
+    {page==='home' && <main className="main">
+      <section className="hero">
+        <div className="eyebrow"><Sparkles size={14}/> UM PORTAL DE SISTEMAS DE RPG</div>
+        <h1>{data.heroTitle}</h1><p>{data.heroText}</p>
+        <div className="hero-actions"><button className="primary" onClick={()=>go('systems')}>Explorar sistemas <ChevronRight size={17}/></button><button className="secondary" onClick={()=>go('about')}>Conhecer o projeto</button></div>
+        <div className="hero-art"><div className="orbit orbit1"/><div className="orbit orbit2"/><div className="star">✦</div><span>IMAGINAÇÃO · SISTEMAS · HISTÓRIAS</span></div>
+      </section>
+      <section className="section-head"><div><div className="eyebrow">COMECE SUA JORNADA</div><h2>Sistema em destaque</h2></div><button className="textbtn" onClick={()=>go('systems')}>Ver sistema <ChevronRight size={16}/></button></section>
+      <SystemCard name={data.systemName} subtitle={data.systemSubtitle} image={data.systemCoverImage} onOpen={()=>{setActiveSystemName(data.systemName);go('system');}}/>
+      <section className="feature-grid"><div className="feature"><BookOpen/><h3>Livros digitais</h3><p>Leia em formato de livro ou consulte regras rapidamente.</p></div><div className="feature"><LayoutDashboard/><h3>Fichas personalizáveis</h3><p>Monte fichas com campos, imagens e tabelas móveis.</p></div><div className="feature"><Palette/><h3>Criação independente</h3><p>Cada sistema mantém sua própria identidade.</p></div></section>
+    </main>}
+
+    {page==='systems' && <main className="main page-main"><div className="page-title"><div className="eyebrow">BIBLIOTECA</div><h1>Sistemas de RPG</h1><p>Uma coleção de universos independentes.</p></div><div className="searchbar"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar sistema..."/></div>{systems.filter(s=>s.toLowerCase().includes(query.toLowerCase())).map(s=><SystemCard key={s} name={s} subtitle={pageOf(s).subtitle} image={pageOf(s).cover} onOpen={()=>{setActiveSystemName(s);go('system');}}/>)}{systems.length===0&&<p>Nenhum sistema cadastrado.</p>}</main>}
+
+    {page==='system' && <main className="main page-main system-page">
+      {sp.background&&<div className="system-background-layer" aria-hidden="true" style={{backgroundImage:`linear-gradient(180deg, rgba(12,13,17,.30), #111318 92%), url(${sp.background})`,filter:`blur(${Math.max(0,data.backgroundBlur)}px)`,opacity:scrollFade*(data.backgroundOpacity??0.32)}}/>}
+      <button className="backbtn" onClick={()=>go('systems')}><ChevronLeft size={16}/> Voltar aos sistemas</button>
+      <div className="system-heading"><div><div className="eyebrow">SISTEMA INDEPENDENTE</div><h1>{activeSystemName}</h1><p>{sp.subtitle}</p></div><span className="tag">Conteúdo em preparação</span></div>
+      <p className="lead">{sp.description}</p>
+      <div className="mode-switch"><button className={bookMode==='book'?'chosen':''} onClick={()=>setBookMode('book')}><BookOpen size={16}/> Modo livro</button><button className={bookMode==='consult'?'chosen':''} onClick={()=>setBookMode('consult')}><Search size={16}/> Modo consulta</button></div>
+      {bookMode==='book'?<div className="book-wrap"><aside className="book-toc"><b>SUMÁRIO</b><button>Apresentação</button><button>Regras gerais</button><button>Personagens</button><button>Equipamentos</button><button>Criaturas</button></aside><article className="book-page"><div className="book-kicker">CRÔNICAS DO EXÍLIO · LIVRO DO SISTEMA</div><h2>{activeSystemName}</h2><p className="book-sub">{sp.subtitle}</p><div className="book-rule"/><h3>Sobre este sistema</h3><p>{sp.description}</p><div className="placeholder-note"><AlertTriangle size={17}/> O conteúdo original do RPG será inserido aqui. Nenhuma regra foi inventada ou alterada.</div><div className="page-number">1</div></article></div>
+      :<div className="consult-layout"><aside className="consult-nav"><b>CONSULTA RÁPIDA</b>{['Visão geral','Regras','Personagens','Habilidades','Itens','Criaturas','Glossário'].map(x=><button key={x}>{x}</button>)}</aside><section className="consult-content"><h2>Consulta do sistema</h2><p>Pesquise e navegue pelos capítulos, regras e elementos do RPG. As entradas originais serão cadastradas quando o material-fonte for fornecido.</p><div className="empty-state"><Search size={28}/><b>Conteúdo aguardando importação</b><span>O índice será montado a partir dos documentos originais.</span></div></section></div>}
+      <section className="sheet-entry"><div><div className="eyebrow">FERRAMENTA DE CRIAÇÃO</div><h2>Editor de fichas</h2><p>Monte uma ficha do seu jeito, movendo elementos pelo espaço de trabalho.</p></div><button className="primary" onClick={()=>go('god')}>Abrir ferramentas <ChevronRight size={16}/></button></section>
+    </main>}
+
+    {page==='locked' && <LockCard onOpen={()=>setShowAccount(true)}/>}
+    <div style={{display:page==='mesa'?'block':'none'}}><MesaDigital sheets={library} onOpenEditor={()=>{setGodTab('sheet');go('god');}} visible={page==='mesa'} userName={auth.name} canHost={!auth.configured||!!auth.user} initialCode={((window.location.hash.match(/^#mesa=([A-Za-z0-9]{4,8})/)||[])[1]||'').toUpperCase()}/></div>
+
+    {page==='community' && <main className="main page-main"><div className="page-title"><div className="eyebrow">ENCONTRE A COMUNIDADE</div><h1>Comunidade</h1><p>{data.communityText}</p></div><div className="community-grid"><div className="panel"><Users/><h3>Servidor de RPG</h3><p>Espaço para conversar, organizar sessões e acompanhar novidades.</p>{communityUrl?<a className="secondary link-button" href={communityUrl} target="_blank" rel="noreferrer">Entrar na comunidade <ExternalLink size={14}/></a>:<span className="muted">Link ainda não configurado.</span>}</div><div className="panel"><FileText/><h3>Mural de comunicados</h3><p>Publicações e avisos oficiais.</p>{posts.length?posts.map(post=><article className="community-post" key={post.id}><small>{post.date}</small><h4>{post.title}</h4><p>{post.body}</p></article>):<span className="muted">Nenhum comunicado publicado.</span>}</div><div className="panel"><Info/><h3>Relatar um problema</h3><p>{data.reportText}</p>{data.reportContact?(/^https?:/.test(data.reportContact)?<a className="primary" href={data.reportContact} target="_blank" rel="noreferrer">Abrir canal de contato</a>:<span className="muted">{data.reportContact}</span>):<span className="muted">Os canais de contato serão configurados pelo proprietário.</span>}</div></div></main>}
+
+    {page==='about' && <main className="main page-main"><div className="page-title"><div className="eyebrow">NOSSA PROPOSTA</div><h1>Sobre o projeto</h1><p>{data.aboutText}</p></div><div className="panel"><h2>Créditos e colaboradores</h2><p>Autores, colaboradores, pessoas que contribuíram com ideias, inspiração e testes.</p>{credits.length?credits.map(c=><div className="credit-row" key={c.id}><b>{c.name}</b><span>{c.role}</span></div>):<p className="muted">Os créditos serão cadastrados pelo Modo Deus.</p>}</div></main>}
+    {page==='faq' && <main className="main page-main"><div className="page-title"><div className="eyebrow">DÚVIDAS FREQUENTES</div><h1>FAQ</h1><p>Respostas sobre a plataforma.</p></div>{faqItems.map(item=><details className="faq" key={item.id}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</main>}
+
+    {page==='god' && <main className="god-layout">
+      <aside className="god-sidebar"><div className="god-label"><Shield/> MODO DEUS</div><div className="god-sub">Painel de desenvolvimento</div>
+        {[['overview','Visão geral',<LayoutDashboard/>],['appearance','Aparência',<Palette/>],['pages','Editor de páginas',<Pencil/>],['systems','Sistemas',<Library/>],['content','Conteúdo e FAQ',<FileText/>],['community','Comunidade',<Users/>],['sheet','Editor de fichas',<Columns3/>],['media','Mídia',<ImagePlus/>],['settings','Configurações',<Settings/>]].map(([id,label,icon])=><button key={String(id)} className={godTab===id?'selected':''} onClick={()=>setGodTab(String(id))}>{icon}{label}</button>)}
+        <div className="god-warning"><LockKeyhole size={16}/> Protótipo administrativo. Não publique com dados reais antes de implementar autenticação e permissões no servidor.</div>
+      </aside>
+      <section className="god-content">
+        <div className="god-top"><div><div className="eyebrow">ADMINISTRAÇÃO</div><h1>{({overview:'Visão geral',appearance:'Aparência',pages:'Editor de páginas',systems:'Sistemas',content:'Conteúdo e FAQ',community:'Comunidade',sheet:'Editor de fichas',media:'Biblioteca de mídia',settings:'Configurações'} as any)[godTab]}</h1></div><button className="secondary" onClick={()=>go('home')}><Eye size={16}/> Ver site</button></div>
+        {godTab==='overview'&&<><div className="stats"><div className="stat"><span>Sistemas ativos</span><b>{systems.length}</b></div><div className="stat"><span>Editor de fichas</span><b>Disponível</b></div><div className="stat"><span>Salvamento</span><b>Automático</b></div></div><div className="panel"><h2>Bem-vindo ao Modo Deus</h2><p>Edite a aparência, conteúdo e ferramentas da plataforma. As alterações deste protótipo são salvas neste navegador.</p><p className="muted">Próxima fase: autenticação real, banco compartilhado, permissões administrativas, publicação e histórico de versões.</p></div></>}
+        {godTab==='appearance'&&<div className="form-panel"><h2>Identidade visual</h2><label>Nome do site<input value={draft.siteName} onChange={e=>updateDraft('siteName',e.target.value)}/></label><label>Título principal<input value={draft.heroTitle} onChange={e=>updateDraft('heroTitle',e.target.value)}/></label><label>Texto principal<textarea value={draft.heroText} onChange={e=>updateDraft('heroText',e.target.value)}/></label><label>Cor de destaque<div className="color-line"><input type="color" value={draft.accent} onChange={e=>updateDraft('accent',e.target.value)}/><code>{draft.accent}</code></div></label><div className="form-actions"><button className="secondary" onClick={()=>setDraft(data)}>Descartar</button><button className="primary" onClick={publishDraft}><Save size={16}/> Publicar alterações</button></div></div>}
+        {godTab==='pages'&&<div className="form-panel"><h2>Conteúdo das páginas</h2><label>Qual RPG você quer editar?<select value={editName} onChange={e=>setEditSys(e.target.value)}>{systems.map(n=><option key={n} value={n}>{n}</option>)}</select></label>{editName===data.systemName?<><label>Nome do sistema<input value={draft.systemName} onChange={e=>updateDraft('systemName',e.target.value)}/></label><label>Subtítulo do sistema<input value={draft.systemSubtitle} onChange={e=>updateDraft('systemSubtitle',e.target.value)}/></label><label>Descrição do sistema<textarea value={draft.systemDescription} onChange={e=>updateDraft('systemDescription',e.target.value)}/></label><div className="media-edit-grid"><div className="media-edit-card"><b>Imagem de capa</b><p>Aparece na apresentação e no catálogo do sistema.</p>{draft.systemCoverImage&&<img src={draft.systemCoverImage} alt="Prévia da capa"/>}<button className="secondary full" onClick={()=>coverRef.current?.click()}><Upload size={15}/> Escolher capa</button><input ref={coverRef} type="file" accept="image/*" hidden onChange={e=>uploadSystemImage('cover',e.target.files?.[0])}/>{draft.systemCoverImage&&<button className="danger full" onClick={()=>updateDraft('systemCoverImage','')}>Remover capa</button>}</div><div className="media-edit-card"><b>Imagem de fundo</b><p>Fundo atmosférico dos modos Livro e Consulta, com desaparecimento durante a rolagem.</p>{draft.systemBackgroundImage&&<img src={draft.systemBackgroundImage} alt="Prévia do fundo"/>}<button className="secondary full" onClick={()=>backgroundRef.current?.click()}><Upload size={15}/> Escolher imagem de fundo</button><input ref={backgroundRef} type="file" accept="image/*" hidden onChange={e=>uploadSystemImage('background',e.target.files?.[0])}/>{draft.systemBackgroundImage&&<button className="danger full" onClick={()=>updateDraft('systemBackgroundImage','')}>Remover fundo</button>}</div></div></>:<><p className="muted">Estas alterações deste sistema são salvas na hora.</p><label>Subtítulo<input value={pageOf(editName).subtitle} onChange={e=>setSysPage(editName,{subtitle:e.target.value})}/></label><label>Descrição<textarea rows={4} value={pageOf(editName).description} onChange={e=>setSysPage(editName,{description:e.target.value})}/></label><div className="media-edit-grid">{(['cover','background'] as const).map(k=><div className="media-edit-card" key={k}><b>{k==='cover'?'Imagem de capa':'Imagem de fundo'}</b>{pageOf(editName)[k]&&<img src={pageOf(editName)[k]} alt="" style={{maxWidth:'100%',maxHeight:90,borderRadius:8}}/>}<button className="secondary full" onClick={()=>{otherKind.current=k;otherRef.current?.click();}}><Upload size={15}/> Escolher</button>{pageOf(editName)[k]&&<button className="secondary full" onClick={()=>setSysPage(editName,k==='cover'?{cover:''}:{background:''})}>Remover</button>}</div>)}</div><input ref={otherRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];if(f){if(f.size>1000000)setNotice('Imagem muito grande (máx. 1 MB).');else{const r=new FileReader();r.onload=()=>{const v=String(r.result);setSysPage(editName,otherKind.current==='cover'?{cover:v}:{background:v});};r.readAsDataURL(f);}}e.target.value='';}}/></>}<div className="two-inputs"><label>Desfoque (px)<input type="number" min="0" max="30" value={draft.backgroundBlur} onChange={e=>updateDraft('backgroundBlur',Math.max(0,Math.min(30,Number(e.target.value))))}/></label><label>Intensidade (0 a 1)<input type="number" min="0" max="1" step="0.05" value={draft.backgroundOpacity} onChange={e=>updateDraft('backgroundOpacity',Math.max(0,Math.min(1,Number(e.target.value))))}/></label></div><label>Distância do desaparecimento (px)<input type="number" min="100" max="5000" value={draft.backgroundFadeDistance} onChange={e=>updateDraft('backgroundFadeDistance',Math.max(100,Math.min(5000,Number(e.target.value))))}/></label><label>Texto da comunidade<textarea value={draft.communityText} onChange={e=>updateDraft('communityText',e.target.value)}/></label><label>Texto da página Sobre<textarea value={draft.aboutText} onChange={e=>updateDraft('aboutText',e.target.value)}/></label><div className="form-actions"><button className="secondary" onClick={()=>setDraft(data)}>Descartar</button><button className="primary" onClick={publishDraft}><Save size={16}/> Publicar alterações</button></div></div>}
+        {godTab==='systems'&&<div className="form-panel"><h2>Gerenciador de sistemas</h2><p className="muted">Cadastre, renomeie e organize os módulos. Criar um módulo não cria regras nem altera documentos originais.</p>{systems.map((name,index)=><div className="module-row" key={name}><div className="module-index">{String(index+1).padStart(2,'0')}</div><input aria-label={'Nome do sistema '+name} value={name} onChange={e=>{const next=e.target.value;setSystemPages(pg=>{if(!(name in pg))return pg;const n={...pg};n[next]=n[name];delete n[name];return n;});if(editSys===name)setEditSys(next);setSystems(list=>list.map((v,i)=>i===index?next:v));if(index===0){setData(d=>({...d,systemName:next}));setDraft(d=>({...d,systemName:next}));if(activeSystemName===name)setActiveSystemName(next);}}}/><button className="iconbtn danger-icon" title="Remover módulo" onClick={()=>{if(window.confirm('Remover este módulo do catálogo local?'))setSystems(list=>list.filter((_,i)=>i!==index));}}><Trash2 size={16}/></button></div>)}<label>Novo sistema<input id="new-system" placeholder="Nome do sistema"/></label><button className="secondary" onClick={()=>{const el=document.getElementById('new-system') as HTMLInputElement;const v=el.value.trim();if(v&&!systems.some(x=>x.toLowerCase()===v.toLowerCase())){setSystems(list=>[...list,v]);el.value='';setNotice('Módulo criado. Agora você pode renomeá-lo ou preparar seu conteúdo.');}else setNotice('Digite um nome novo para o módulo.');}}><Plus size={16}/> Criar módulo</button><p className="muted">Os módulos iniciais são espaços vazios. Cada um terá conteúdo, fichas, categorias e versões próprios em etapas futuras.</p></div>}
+        {godTab==='content'&&<div className="cms-grid"><div className="form-panel"><h2>Gerenciar FAQ</h2><label>Pergunta<input value={newFaqQuestion} onChange={e=>setNewFaqQuestion(e.target.value)} placeholder="Digite a pergunta"/></label><label>Resposta<textarea value={newFaqAnswer} onChange={e=>setNewFaqAnswer(e.target.value)} placeholder="Escreva a resposta"/></label><button className="primary" onClick={()=>{if(!newFaqQuestion.trim()||!newFaqAnswer.trim()){setNotice('Preencha pergunta e resposta.');return;}setFaqItems(items=>[...items,{id:uid(),question:newFaqQuestion.trim(),answer:newFaqAnswer.trim()}]);setNewFaqQuestion('');setNewFaqAnswer('');setNotice('Pergunta adicionada ao FAQ.');}}><Plus size={15}/> Adicionar pergunta</button><div className="cms-list">{faqItems.map(item=><div className="cms-item" key={item.id}><div><b>{item.question}</b><p>{item.answer}</p></div><button className="iconbtn danger-icon" onClick={()=>setFaqItems(items=>items.filter(x=>x.id!==item.id))}><Trash2 size={15}/></button></div>)}</div></div><div className="form-panel"><h2>Créditos e colaboradores</h2><label>Nome<input value={newCreditName} onChange={e=>setNewCreditName(e.target.value)} placeholder="Nome ou identificação pública"/></label><label>Contribuição<input value={newCreditRole} onChange={e=>setNewCreditRole(e.target.value)} placeholder="Autor, playtester, arte..."/></label><button className="primary" onClick={()=>{if(!newCreditName.trim()||!newCreditRole.trim()){setNotice('Preencha nome e contribuição.');return;}setCredits(items=>[...items,{id:uid(),name:newCreditName.trim(),role:newCreditRole.trim()}]);setNewCreditName('');setNewCreditRole('');setNotice('Crédito adicionado.');}}><Plus size={15}/> Adicionar crédito</button><div className="cms-list">{credits.map(item=><div className="cms-item" key={item.id}><div><b>{item.name}</b><p>{item.role}</p></div><button className="iconbtn danger-icon" onClick={()=>setCredits(items=>items.filter(x=>x.id!==item.id))}><Trash2 size={15}/></button></div>)}</div></div></div>}
+        {godTab==='community'&&<div className="cms-grid"><div className="form-panel"><h2>Configuração da comunidade</h2><label>Link do Discord ou comunidade<input value={communityUrl} onChange={e=>setCommunityUrl(e.target.value)} placeholder="https://discord.gg/..."/></label><label>Texto de apresentação<textarea value={draft.communityText} onChange={e=>updateDraft('communityText',e.target.value)}/></label><label>Relatar um problema — texto<textarea value={draft.reportText??''} onChange={e=>updateDraft('reportText',e.target.value)}/></label><label>Relatar um problema — contato ou link<input value={draft.reportContact??''} onChange={e=>updateDraft('reportContact',e.target.value)} placeholder="https://... ou e-mail"/></label><button className="primary" onClick={()=>{setData(d=>({...d,communityText:draft.communityText,reportText:draft.reportText??d.reportText,reportContact:draft.reportContact??d.reportContact}));setNotice('Informações da comunidade publicadas.');}}><Save size={15}/> Publicar comunidade</button></div><div className="form-panel"><h2>Mural de comunicados</h2><label>Título<input value={newPostTitle} onChange={e=>setNewPostTitle(e.target.value)} placeholder="Título do aviso"/></label><label>Comunicado<textarea value={newPostBody} onChange={e=>setNewPostBody(e.target.value)} placeholder="Texto do comunicado"/></label><button className="primary" onClick={()=>{if(!newPostTitle.trim()||!newPostBody.trim()){setNotice('Preencha título e comunicado.');return;}setPosts(items=>[{id:uid(),title:newPostTitle.trim(),body:newPostBody.trim(),date:new Date().toLocaleDateString('pt-BR')},...items]);setNewPostTitle('');setNewPostBody('');setNotice('Comunicado publicado no mural local.');}}><Plus size={15}/> Publicar aviso</button><div className="cms-list">{posts.map(post=><div className="cms-item" key={post.id}><div><small>{post.date}</small><b>{post.title}</b><p>{post.body}</p></div><button className="iconbtn danger-icon" onClick={()=>setPosts(items=>items.filter(x=>x.id!==post.id))}><Trash2 size={15}/></button></div>)}</div></div></div>}
+        {godTab==='sheet'&&<div className="sheet-editor">
+          <div className="sheet-toolbar"><div><h2>Construtor visual de fichas</h2><p>Arraste os elementos no papel. Selecione um elemento para editar.</p></div><div className="toolbar-buttons"><button onClick={()=>addBlock('heading')}><Type/> Título</button><button onClick={()=>addBlock('text')}><FileText/> Texto</button><button onClick={()=>addBlock('field')}><SquarePlus/> Campo</button><button onClick={()=>addBlock('table')}><Table2/> Tabela</button><button onClick={()=>addBlock('image')}><ImagePlus/> Imagem</button></div></div>
+          <div className="builder-grid"><div className="canvas-wrap"><div className="paper-label">FOLHA A4 · ÁREA DE EDIÇÃO</div><div className="sheet-canvas" ref={canvasRef} onDragOver={e=>e.preventDefault()} onDrop={onDrop}>
+            {sheet.blocks.map(b=><div key={b.id} draggable onDragStart={e=>e.dataTransfer.setData('text/plain',b.id)} onClick={()=>setSelected(b.id)} className={'sheet-block '+(selected===b.id?'picked':'')} style={{left:b.x+'%',top:b.y+'%',width:b.w+'%',minHeight:b.h+'%'}}>
+              {b.type==='heading'?<h3>{b.content}</h3>:b.type==='text'?<p>{b.content}</p>:b.type==='field'?<div className="fake-field"><small>{b.title||'Campo'}</small><span>{b.content}</span></div>:b.type==='image'?<div className="fake-image">{b.content?<img src={b.content} alt="Imagem da ficha"/>:<><ImagePlus/><span>{b.title||'Adicionar imagem'}</span></>}</div>:<div className="fake-table"><b>{b.title||'Tabela'}</b>{b.content.split('\\n').map((row,i)=><div key={i}>{row.split('|').map((cell,j)=><span key={j}>{cell}</span>)}</div>)}</div>}
+              <span className="move-hint"><Move size={11}/></span>
+            </div>)}
+          </div></div>
+          <aside className="properties"><h3>Propriedades</h3>{selectedBlock?<><label>Nome/título<input value={selectedBlock.title||''} onChange={e=>updateBlock(selectedBlock.id,{title:e.target.value})}/></label><label>Conteúdo<textarea rows={5} value={selectedBlock.content} onChange={e=>updateBlock(selectedBlock.id,{content:e.target.value})}/></label><div className="two-inputs"><label>Largura %<input type="number" min="8" max="100" value={selectedBlock.w} onChange={e=>updateBlock(selectedBlock.id,{w:Number(e.target.value)})}/></label><label>Altura %<input type="number" min="5" max="100" value={selectedBlock.h} onChange={e=>updateBlock(selectedBlock.id,{h:Number(e.target.value)})}/></label></div><div className="two-inputs"><label>Posição X<input type="number" min="0" max="95" value={selectedBlock.x} onChange={e=>updateBlock(selectedBlock.id,{x:Number(e.target.value)})}/></label><label>Posição Y<input type="number" min="0" max="95" value={selectedBlock.y} onChange={e=>updateBlock(selectedBlock.id,{y:Number(e.target.value)})}/></label></div><div className="position-picker"><b>Posicionamento rápido · 9 pontos</b><div className="position-grid">{[{x:5,y:5,t:'↖',n:'Superior esquerdo'},{x:40,y:5,t:'↑',n:'Superior'},{x:75,y:5,t:'↗',n:'Superior direito'},{x:5,y:43,t:'←',n:'Esquerda'},{x:40,y:43,t:'✥',n:'Centro'},{x:75,y:43,t:'→',n:'Direita'},{x:5,y:80,t:'↙',n:'Inferior esquerdo'},{x:40,y:80,t:'↓',n:'Inferior'},{x:75,y:80,t:'↘',n:'Inferior direito'}].map(point=><button type="button" title={point.n} key={point.n} onClick={()=>updateBlock(selectedBlock.id,{x:point.x,y:point.y})}>{point.t}</button>)}</div><small>Escolha uma posição-base e depois ajuste X/Y livremente.</small></div>{selectedBlock.type==='image'&&<button className="secondary full" onClick={()=>fileRef.current?.click()}><Upload size={15}/> Enviar imagem</button>}<button className="danger full" onClick={()=>deleteBlock(selectedBlock.id)}><Trash2 size={15}/> Excluir elemento</button></>:<p className="muted">Clique em um elemento da ficha para editar suas propriedades.</p>}</aside></div>
+          <div className="sheet-footer"><select value={sheet.id||''} onChange={e=>{const f=library.find(x=>x.id===e.target.value);if(f){setSheet(f);setSelected(null);}}}><option value="">Ficha não salva</option>{library.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select><input value={sheet.name} onChange={e=>setSheet(x=>({...x,name:e.target.value}))}/><button className="secondary" onClick={()=>{setSheet({...initialSheet,id:undefined,name:'Nova ficha'});setSelected(null);}}>Nova ficha</button><button className="secondary" onClick={()=>{setSheet(x=>({...initialSheet,id:x.id,name:x.name}));setSelected(null);setNotice('Modelo inicial restaurado.')}}><RefreshCw size={15}/> Restaurar modelo</button>{sheet.id&&<button className="secondary" onClick={()=>{setLibrary(l=>l.filter(x=>x.id!==sheet.id));setSheet(x=>({...x,id:undefined}));setNotice('Ficha removida da biblioteca.');}}>Excluir</button>}<button className="primary" onClick={saveSheet}><Save size={15}/> Salvar ficha</button></div>
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={uploadImage}/>
+        </div>}
+        {godTab==='media'&&<div className="panel"><h2>Biblioteca de mídia</h2><p>O construtor de fichas já permite enviar imagens para os elementos de imagem. A biblioteca central e o armazenamento em nuvem serão conectados na etapa de backend.</p></div>}
+        {godTab==='settings'&&<div className="panel"><h2>Configurações e segurança</h2><div className="notice"><AlertTriangle/> Este painel ainda é apenas uma demonstração local. O botão Modo Deus está visível porque não existe autenticação administrativa real nesta versão.</div><ul><li>Não coloque senhas, chaves de API ou dados pessoais neste projeto.</li><li>Não publique o painel administrativo antes de implementar controle de acesso no servidor.</li><li>O salvamento atual fica neste navegador e não sincroniza com outros dispositivos.</li></ul></div>}
+        {godTab==='settings'&&<AdminAccess auth={auth} unpublished={unpublished} onPublish={publishContent} onReload={reloadPublished}/>}
+      </section>
+    </main>}
+
+    {page!=='mesa' && <footer className="footer"><span>© {new Date().getFullYear()} {data.siteName}</span><span>Uma biblioteca de sistemas independentes de RPG.</span></footer>}
+    {showAccount&&(auth.configured?<AuthModal auth={auth} onClose={()=>setShowAccount(false)}/>:<div className="modal-backdrop" onClick={()=>setShowAccount(false)}><div className="modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowAccount(false)}><X/></button><div className="eyebrow">PERFIL DA PLATAFORMA</div><h2>Criar perfil</h2><p>Esta é uma demonstração local. O login Google será conectado em uma etapa posterior.</p><label>Nome de usuário<input value={username} onChange={e=>setUsername(e.target.value)} placeholder="Ex.: aventureiro_01" maxLength={20}/></label><label>Gênero<select value={gender} onChange={e=>setGender(e.target.value)}><option>Masculino</option><option>Feminino</option><option>Prefiro não identificar</option></select></label><label className="check"><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)}/> Concordo com os termos demonstrativos.</label><button className="primary full" onClick={createAccount}>Criar perfil</button><small>3–20 caracteres. Permitidos: letras, números e @ # % _ . -</small></div></div>)}
+    {notice&&<div className="toast"><Check size={16}/>{notice}</div>}
+  </div>;
+}
+
+function SystemCard({name,subtitle,image,onOpen}:{name:string;subtitle:string;image?:string;onOpen:()=>void}){
+  return <button className="system-card" onClick={onOpen}><div className="card-art" style={image?{backgroundImage:`linear-gradient(180deg,#1118,#111c),url(${image})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><div className="card-sigil">✦</div><span>RPG INDEPENDENTE</span></div><div className="card-copy"><div><h3>{name}</h3><p>{subtitle}</p></div><ChevronRight/></div></button>;
+}

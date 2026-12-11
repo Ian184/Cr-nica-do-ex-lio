@@ -1,0 +1,67 @@
+.mesa{position:fixed;top:76px;left:0;right:0;bottom:0;display:flex;overflow:hidden;background:#0d0f13;color:#eeeae2;font-size:13px}
+.mesa button{background:#ffffff10;border:1px solid #ffffff25;color:#eee;border-radius:7px;padding:6px 9px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-size:12px}
+.mesa button.on{background:var(--accent);color:#171512;border-color:var(--accent)}
+.mesa input[type=number]{width:54px;background:#0008;border:1px solid #ffffff30;color:#fff;border-radius:6px;padding:4px}
+.mesa-stage{position:relative;flex:1;overflow:hidden;background:#15181e;user-select:none}
+.mesa-world{position:absolute;left:0;top:0;transform-origin:0 0;width:0;height:0}
+.mesa-grid{position:absolute;left:-5000px;top:-5000px;width:10000px;height:10000px;pointer-events:none;background-image:linear-gradient(#ffffff14 1px,transparent 1px),linear-gradient(90deg,#ffffff14 1px,transparent 1px)}
+.mesa-layer{position:absolute;touch-action:none}
+.mesa-layer img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.mesa-layer.token img{border-radius:50%;object-fit:cover;border:2px solid var(--accent)}
+.mesa-layer.sel{outline:2px dashed var(--accent)}
+.mesa-layer .lk{position:absolute;right:2px;top:2px;color:#fff;background:#000a;border-radius:4px;padding:2px}
+.mesa-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.mesa-ui{position:absolute;background:#12141acc;border:1px solid #ffffff25;border-radius:10px;padding:6px;backdrop-filter:blur(6px);cursor:default}
+.mesa-tools{top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:5px;align-items:center;width:fit-content;max-width:calc(100% - 20px)}
+.mesa-tools .sep{width:1px;height:20px;background:#fff3}
+.mesa-tools .sw{width:20px;height:20px;padding:0;border-radius:50%}
+.mesa-tools .sw.on{outline:2px solid var(--accent)}
+.mesa-sel{top:58px;left:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 20px)}
+.mesa-sel label{display:flex;gap:4px;align-items:center;font-size:11px}
+.mesa-sel input[type=range]{width:80px}
+.mesa-dice{left:10px;bottom:10px;width:min(290px,calc(100% - 20px));display:flex;flex-direction:column;gap:6px}
+.mesa-dice .row{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.mesa-dice label{display:flex;gap:4px;align-items:center;font-size:11px}
+.mesa-dice .log{max-height:86px;overflow:auto;font-size:12px;display:flex;flex-direction:column;gap:2px}
+.mesa-dice .log .c{color:#ffd54f}
+.mesa-crit{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;background:#000a;animation:critin .35s ease-out;z-index:20}
+.mesa-crit small{font-size:clamp(36px,8vw,90px);font-weight:900;color:#ffd54f;letter-spacing:.1em;text-shadow:0 0 30px #ff9800}
+.mesa-crit b{font-size:clamp(120px,28vw,320px);line-height:1;color:#fff;text-shadow:0 0 50px #ffb300}
+.mesa-crit span{color:#ddd;font-size:16px}
+@keyframes critin{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
+.mesa-toast{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:#000c;padding:8px 14px;border-radius:8px}
+.mesa-init{width:250px;background:#10121a;border-left:1px solid #ffffff20;display:flex;flex-direction:column}
+.mesa-init .hd{display:flex;justify-content:space-between;align-items:center;padding:10px;border-bottom:1px solid #ffffff20}
+.mesa-init .list{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:5px}
+.mesa-init .mem{display:flex;align-items:center;gap:6px;padding:6px;border-radius:8px;background:#ffffff08;border:1px solid transparent;touch-action:pan-y;-webkit-touch-callout:none;user-select:none}
+.mesa-init .mem.now{border-color:var(--accent);background:#ffffff16}
+.mesa-init .mem.gm{margin-top:auto;border-color:#b71c1c;background:#b71c1c22}
+.mesa-init .mem:last-child{margin-top:8px}
+.mesa-init .av{width:30px;height:30px;border-radius:50%;background:#333;overflow:hidden;display:grid;place-items:center;flex:none}
+.mesa-init .av img{width:100%;height:100%;object-fit:cover}
+.mesa-init .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mesa-init .mem button{padding:2px 4px}
+.mesa-init .hint{padding:6px 10px;color:#999;font-size:10px}
+.mesa-menu{position:fixed;z-index:60;background:#171a22;border:1px solid #ffffff35;border-radius:8px;padding:4px;display:flex;flex-direction:column;min-width:150px}
+.mesa-menu button{border:0;background:none;justify-content:flex-start;padding:7px 9px}
+.mesa-menu button small{font-size:10px;color:#aaa}
+.mesa-modal{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:70}
+.mesa-modal>div{background:#171a22;padding:20px;border-radius:12px;max-width:340px}
+@media(max-width:760px){.mesa{flex-direction:column}.mesa-init{width:100%;height:190px;border-left:0;border-top:1px solid #ffffff20}.mesa-init .list{flex-direction:row;flex-wrap:wrap}.mesa-init .mem{flex:1 1 140px}.mesa-init .mem.gm{margin-top:0}}
+
+.mesa-modal>div.sm{max-height:92vh;overflow:auto;width:min(560px,94vw);max-width:none}
+.mesa-modal .sheet-canvas{min-width:0;width:100%}
+.mesa-modal .row,.mesa-modal .pick{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.sheet-footer select{background:#111318;border:1px solid #ffffff28;color:#eee;border-radius:7px;padding:11px;max-width:220px}
+.opt-form{display:flex;flex-direction:column;gap:14px}
+.mesa-tools{max-width:calc(100% - 260px)}
+.mesa-room{top:10px;right:10px;width:230px;display:flex;flex-direction:column;gap:6px}
+.mesa-room .row{display:flex;gap:4px;align-items:center}
+.mesa-room input:not([type=checkbox]){background:#0008;border:1px solid #ffffff30;color:#fff;border-radius:6px;padding:5px;min-width:0;width:100%}
+.mesa-room .chk{display:flex;gap:6px;align-items:center;font-size:11px}
+.mesa-banner{position:absolute;top:60px;left:50%;transform:translateX(-50%);background:#b71c1ce6;padding:8px 14px;border-radius:8px;z-index:25;max-width:90%;text-align:center}
+@media(max-width:760px){.mesa-tools{max-width:calc(100% - 20px)}.mesa-room{top:auto;bottom:10px;right:10px;width:150px}.mesa-dice{width:calc(100% - 180px)}}
+
+.mesa-modal .sheet-block input,.mesa-modal .sheet-block textarea{width:100%;box-sizing:border-box;background:#fffb;border:1px solid #0003;border-radius:4px;font:12px 'DM Sans',sans-serif;color:#222;padding:2px 4px}
+.mesa-modal .sheet-block textarea{min-height:56px;resize:vertical}
+.mesa-modal .tbl-edit{position:absolute;right:2px;top:2px;padding:0 5px!important;background:#0002!important;color:#222!important;border:0!important}

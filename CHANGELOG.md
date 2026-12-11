@@ -1,0 +1,67 @@
+# Changelog — Crônicas do Exílio
+
+## v1.2 — CMS comunitário e módulos
+- Catálogo inicial preparado com os seis sistemas identificados no projeto.
+- Gerenciador local para criar, renomear e remover módulos sem inventar conteúdo de RPG.
+- Seleção do sistema aberto na navegação pública; módulos ainda vazios exibem aviso de conteúdo não cadastrado.
+- FAQ dinâmico: criar e remover perguntas e respostas pelo Modo Deus.
+- Créditos dinâmicos: cadastrar e remover colaboradores e suas contribuições.
+- Comunidade: configurar link externo, editar apresentação e publicar/remover comunicados no mural.
+- Persistência local do novo conteúdo no navegador.
+- Mantidos o construtor de fichas, grid 3×3, editor de imagens, fundo atmosférico e fade-out.
+
+## v1.1
+- Grid visual 3×3 para posicionar elementos do editor de fichas.
+- Imagem de capa e imagem de fundo separadas por sistema.
+- Fundo atmosférico desfocado e translúcido com fade-out durante a rolagem.
+
+## v1.0
+- Primeira estrutura navegável da plataforma e do Modo Deus.
+
+## 1.3 — preparação de backend e publicação
+- Adicionado `.env.example` com placeholders seguros para configuração futura do Supabase.
+- Adicionado `supabase/schema.sql` com perfis, unicidade de username case-insensitive, RLS, trigger de perfil e proteção contra autoelevação de papel.
+- Adicionado `DEPLOYMENT.md` com fluxo de OAuth Google, promoção manual de uma única conta proprietária e publicação em hospedagem.
+- Nenhuma senha, email real, chave ou segredo foi embutido no projeto.
+- A integração real do frontend e a migração do conteúdo local para nuvem permanecem pendentes; esta revisão não afirma que login ou Modo Deus já estejam protegidos.
+
+## 1.4 — Mesa Digital (protótipo local)
+- Nova aba "Mesa Digital" no menu: `src/MesaDigital.tsx` + `src/mesa.css`. Nenhuma dependência nova; resto do site intacto (só 5 linhas em `App.tsx`).
+- Mapa: imagens (travar, frente/trás, tamanho, giro), zoom e arrastar, grade configurável, lápis com cores, borracha.
+- Tokens com imagem, encaixe na grade e entrada automática na lista de turnos.
+- Lista de turnos com mestre embaixo, iniciativa editável, pular turno, menu de botão direito / toque longo.
+- Dados d2–d100 + valor personalizado, histórico, rolagem secreta do mestre e tela de CRÍTICO no resultado natural máximo.
+- LIMITAÇÃO: tudo local (localStorage). Multiplayer, salas e ficha completa ainda NÃO existem. Build (`npm run build`) ainda não foi testado.
+
+## 1.5 — Biblioteca de fichas, páginas por RPG, mesa fixa
+- Mesa Digital: layout fixo na tela (não rola mais a página; zoom com a roda não move o site).
+- Biblioteca de fichas: "Salvar ficha", "Nova ficha", seletor e "Excluir" no Editor de fichas (salvo em localStorage).
+- Mesa: "Entrar na ficha completa" mostra a ficha vinculada; sem ficha, deixa escolher uma da biblioteca (ou ir criar no Modo Deus).
+- Modo Deus > Editor de páginas: seletor "Qual RPG você quer editar?" (subtítulo, descrição, capa e fundo por sistema, salvos na hora).
+- Modo Deus > Comunidade: painel "Relatar um problema" editável (texto e contato/link).
+- NÃO feito ainda: senha do site, contas e log de acessos (exigem servidor — Supabase).
+
+## 1.6 — Contas (Supabase), modo privado e log de acessos
+- Login/cadastro por e-mail e senha (Supabase Auth); perfil com usuário, gênero e termos.
+- Modo privado (Configurações): sem conta, só a página inicial como prévia.
+- Log dos últimos acessos, visível só ao proprietário. Modo Deus só para role=owner.
+- Novo: `src/supabase.ts`, `src/auth.tsx`, `supabase/migration_v1_6.sql`, dependência `@supabase/supabase-js`, `.env` (somente URL + chave publishable).
+- Pendente: o conteúdo do site (fichas, páginas, mesa) ainda é local; sincronizar entre aparelhos e o multiplayer vêm depois. Não testado com o Supabase real.
+
+## 1.6.1 — Correção
+- Corrigido erro "Identifier 'setPage' has already been declared" (função auxiliar da edição de páginas por RPG renomeada para `setSysPage`).
+
+## 1.7 — Mesa multiplayer + imagens no Supabase Storage
+- Salas com código e link de convite (`#mesa=CODIGO`), via Supabase Realtime (Broadcast + Presence). Mestre é a fonte do estado; jogadores entram sem conta, só com nome (criar sala exige login).
+- Sincronizados: mapa/imagens, tokens (movimento ao vivo), desenhos (borracha inalterada), turnos, grade, dados (públicos) e fichas vinculadas (somente leitura).
+- Permissões: jogador só move tokens dos quais é "dono" (mestre define no painel do token) e desenha se o mestre permitir.
+- Mestre sai: jogadores têm 60s de tolerância e depois a sala fecha; "Encerrar" fecha na hora. Reentrada automática ao recarregar.
+- Imagens: redimensionadas e enviadas ao bucket público `mesa` (`supabase/migration_v1_7.sql`); sem limite de 1,5 MB/400 KB.
+- A Mesa permanece montada ao trocar de aba (a sala não cai).
+- Pendente: sincronizar conteúdo do Modo Deus entre aparelhos, ficha editável na mesa.
+
+## 1.8 — Conteúdo publicado para todos + ficha editável na mesa
+- Modo Deus > Configurações > "Publicar para todos": envia páginas, sistemas, FAQ, créditos, comunidade, fichas e imagens (para o Storage) à tabela `site_content`; todos os visitantes carregam essa versão ao abrir o site. O proprietário não perde alterações locais não publicadas.
+- Mesa: fichas editáveis (campos, textos e tabelas). Mestre edita todas; jogador edita a ficha do token do qual é dono; todos veem as mudanças.
+- `npm run build` agora é só `vite build` (o checador de tipos ficou em `npm run typecheck`). Adicionado `.gitignore`.
+- Rodar `supabase/migration_v1_8.sql`.

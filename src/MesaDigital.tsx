@@ -1,0 +1,448 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ImagePlus, Lock, Unlock, ArrowUp, ArrowDown, Pencil, Eraser, MousePointer2, Trash2, UserPlus, SkipForward, Grid3x3, Dices, Eye, EyeOff, Hand, Users, Copy, LogOut } from 'lucide-react';
+import { useRoom, newCode } from './room';
+import { uploadImage, uploadState } from './media';
+
+type Layer = { id: string; kind: 'img' | 'token'; src: string; name: string; x: number; y: number; w: number; h: number; rot: number; locked: boolean; owner?: string };
+type Member = { id: string; name: string; init: number; img: string; master: boolean; sheetId?: string; sheetData?: Record<string, string> };
+type SheetLite = { id?: string; name: string; blocks: { id: string; type: string; x: number; y: number; w: number; h: number; content: string; title?: string }[] };
+type Roll = { id: string; who: string; text: string; total: number; secret: boolean; crit: boolean; sides: number };
+type Stroke = { color: string; size: number; erase: boolean; pts: [number, number][] };
+type Tool = 'move' | 'pen' | 'erase';
+
+const KEY = 'cronicas-mesa-v1';
+const uid = () => Math.random().toString(36).slice(2, 9);
+const DICE = [2, 4, 6, 8, 10, 12, 20, 100];
+const COLORS = ['#ffffff', '#ff5252', '#ffb74d', '#ffee58', '#66bb6a', '#4fc3f7', '#ba68c8', '#000000'];
+const safe = (u: string) => (u.startsWith('data:') && u.length > 50000 ? '' : u); // imagem local grande não cabe no Realtime
+
+function load(): any { try { return JSON.parse(localStorage.getItem(KEY) || 'null') || {}; } catch { return {}; } }
+const GM: Member = { id: 'gm', name: 'Mestre', init: 0, img: '', master: true };
+
+type Props = { sheets: SheetLite[]; onOpenEditor: () => void; visible: boolean; userName: string; canHost: boolean; initialCode: string };
+
+export default function MesaDigital({ sheets, onOpenEditor, visible, userName, canHost, initialCode }: Props) {
+  const saved = useRef(load()).current;
+  const [layers, setLayers] = useState<Layer[]>(saved.layers || []);
+  const [strokes, setStrokes] = useState<Stroke[]>(saved.strokes || []);
+  const [members, setMembers] = useState<Member[]>(saved.members || [GM]);
+  const [turn, setTurn] = useState<number>(saved.turn || 0);
+  const [rolls, setRolls] = useState<Roll[]>(saved.rolls || []);
+  const [grid, setGrid] = useState<number>(saved.grid ?? 50);
+  const [showGrid, setShowGrid] = useState(true);
+  const [view, setView] = useState({ x: 0, y: 0, z: 1 });
+  const [tool, setTool] = useState<Tool>('move');
+  const [color, setColor] = useState('#ff5252');
+  const [size, setSize] = useState(4);
+  const [sel, setSel] = useState<string | null>(null);
+  const [asMaster, setAsMaster] = useState(true);
+  const [secret, setSecret] = useState(false);
+  const [count, setCount] = useState(1);
+  const [custom, setCustom] = useState(30);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [crit, setCrit] = useState<{ v: number; d: number } | null>(null);
+  const [msg, setMsg] = useState('');
+  const [sheetOf, setSheetOf] = useState<string | null>(null);
+  const [allowDraw, setAllowDraw] = useState(true);
+  const [roomSheets, setRoomSheets] = useState<SheetLite[]>([]);
+  const [nameIn, setNameIn] = useState(() => localStorage.getItem('cronicas-name') || '');
+  const [codeIn, setCodeIn] = useState(initialCode || '');
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const stage = useRef<HTMLDivElement>(null);
+  const cvs = useRef<HTMLCanvasElement>(null);
+  const imgIn = useRef<HTMLInputElement>(null);
+  const tokIn = useRef<HTMLInputElement>(null);
+  const memIn = useRef<HTMLInputElement>(null);
+  const memTarget = useRef<string | null>(null);
+  const drag = useRef<any>(null);
+  const cur = useRef<Stroke | null>(null);
+  const pressTimer = useRef<number>(0);
+  const lastMove = useRef(0);
+  const roomRef = useRef<any>(null);
+  const layersRef = useRef(layers); layersRef.current = layers;
+  const membersRef = useRef(members); membersRef.current = members;
+  const allowRef = useRef(allowDraw); allowRef.current = allowDraw;
+  const stateRef = useRef<any>({});
+  const editing = useRef<{ mid: string; until: number } | null>(null);
+  const [tblEdit, setTblEdit] = useState<string | null>(null);
+
+  // ---------- sala (multiplayer) ----------
+  const pushState = () => {
+    const s = stateRef.current;
+    roomRef.current?.send('state', { layers: s.layers.map((l: Layer) => ({ ...l, src: safe(l.src) })), members: s.members.map((m: Member) => ({ ...m, img: safe(m.img) })), turn: s.turn, grid: s.grid, allowDraw: s.allowDraw, sheets: s.sheets });
+  };
+  const pushStrokes = () => {
+    let buf: Stroke[] = [], n = 0, first = true;
+    const flush = () => { roomRef.current?.send('strokes', { reset: first, list: buf }); first = false; buf = []; n = 0; };
+    for (const s of stateRef.current.strokes as Stroke[]) { const k = s.pts.length * 14 + 60; if (n + k > 150000 && buf.length) flush(); buf.push(s); n += k; }
+    flush();
+  };
+  const onEvent = (ev: string, d: any, from: string) => {
+    const r = roomRef.current, me = r?.me(); if (!me) return;
+    const fromHost = r.isHostId(from);
+    if (ev === '_ready') { if (!me.isHost) r.send('syncreq'); return; }
+    if (ev === 'syncreq') { if (me.isHost) { pushState(); pushStrokes(); } return; }
+    if (ev === 'end') { if (fromHost && !me.isHost) r.end(); return; }
+    if (ev === 'state' && fromHost && !me.isHost) {
+      setLayers(prev => d.layers.map((l: Layer) => (drag.current?.type === 'layer' && drag.current.id === l.id ? prev.find(p => p.id === l.id) || l : l)));
+      setMembers(prev => d.members.map((m: Member) => (editing.current && editing.current.mid === m.id && Date.now() < editing.current.until ? { ...m, sheetData: prev.find(p => p.id === m.id)?.sheetData } : m))); setTurn(d.turn); setGrid(d.grid); setAllowDraw(d.allowDraw); setRoomSheets(d.sheets || []);
+    } else if (ev === 'strokes' && fromHost && !me.isHost) {
+      setStrokes(a => (d.reset ? d.list : [...a, ...d.list]));
+    } else if (ev === 'clear' && fromHost) {
+      setStrokes([]);
+    } else if (ev === 'move') {
+      const L = layersRef.current.find(l => l.id === d.id);
+      if (!L || (!fromHost && (L.owner !== from || L.locked))) return;
+      setLayers(a => a.map(l => (l.id === d.id ? { ...l, x: d.x, y: d.y } : l)));
+    } else if (ev === 'sheetedit') {
+      const L = layersRef.current.find(l => l.id === d.mid);
+      if (!fromHost && (!L || L.owner !== from)) return;
+      setMembers(a => a.map(m => (m.id === d.mid ? { ...m, sheetData: { ...(m.sheetData || {}), [d.bid]: d.val } } : m)));
+    } else if (ev === 'stroke') {
+      if (fromHost || allowRef.current) setStrokes(a => [...a, d]);
+    } else if (ev === 'roll') {
+      setRolls(a => [d, ...a].slice(0, 50));
+      if (d.crit) setCrit({ v: d.sides, d: d.sides });
+    }
+  };
+  const room = useRoom(onEvent); roomRef.current = room;
+  const inRoom = !!room.info;
+  const gm = !inRoom || room.info!.isHost;
+  const myId = room.info?.myId || 'local';
+  const master = inRoom ? gm : asMaster;
+  const canDraw = gm || allowDraw;
+  const sheetsSrc = inRoom && !gm ? roomSheets : sheets;
+
+  const linked = (): SheetLite[] => {
+    const out: SheetLite[] = [];
+    members.forEach(m => { const f = sheets.find(x => x.id === m.sheetId); if (f && !out.includes(f)) out.push({ ...f, blocks: f.blocks.map(b => (b.type === 'image' && b.content.startsWith('data:') ? { ...b, content: '' } : b)) }); });
+    return out;
+  };
+  stateRef.current = { layers, members, turn, grid, allowDraw, strokes, sheets: linked() };
+
+  // o mestre publica o estado (com atraso curto) sempre que algo muda
+  useEffect(() => {
+    if (!inRoom || !gm || room.status !== 'on') return;
+    const t = setTimeout(pushState, 180);
+    return () => clearTimeout(t);
+  }, [layers, members, turn, grid, allowDraw, room.status]);
+
+  // jogador numa sala não sobrescreve a mesa local salva
+  useEffect(() => {
+    if (inRoom && !gm) return;
+    try { localStorage.setItem(KEY, JSON.stringify({ layers, strokes, members, turn, rolls: rolls.slice(0, 50), grid })); }
+    catch { setMsg('Armazenamento local cheio. Use imagens menores.'); }
+  }, [layers, strokes, members, turn, rolls, grid, inRoom, gm]);
+
+  useEffect(() => { // reentrada automática após recarregar a página
+    if (room.info) return;
+    try { const r = JSON.parse(sessionStorage.getItem('cronicas-room') || 'null'); if (r) room.join(r.code, r.name, !!r.host); } catch { /* ignore */ }
+  }, []);
+  useEffect(() => { if (msg) { const t = setTimeout(() => setMsg(''), 3500); return () => clearTimeout(t); } }, [msg]);
+  useEffect(() => { if (!crit) return; const t = setTimeout(() => setCrit(null), 2600); return () => clearTimeout(t); }, [crit]);
+  useEffect(() => { const c = () => setMenu(null); window.addEventListener('click', c); return () => window.removeEventListener('click', c); }, []);
+  useEffect(() => { if (!room.goneAt) return; const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, [room.goneAt]);
+
+  const restoreLocal = () => {
+    const s = load();
+    setLayers(s.layers || []); setStrokes(s.strokes || []); setMembers(s.members || [GM]); setTurn(s.turn || 0); setRolls(s.rolls || []); setGrid(s.grid ?? 50); setRoomSheets([]);
+  };
+  const migrate = async () => { // imagens antigas (dados locais) viram links no Supabase antes de abrir a sala
+    const up = async (src: string, kind: 'img' | 'token') => {
+      if (!src.startsWith('data:')) return src;
+      try { return await uploadImage(await (await fetch(src)).blob(), kind, 'host'); } catch { return src; }
+    };
+    setLayers(await Promise.all(layersRef.current.map(async l => ({ ...l, src: await up(l.src, l.kind) }))));
+    setMembers(await Promise.all(membersRef.current.map(async m => (m.img ? { ...m, img: await up(m.img, 'token') } : m))));
+  };
+  const createRoom = async () => {
+    setBusy(true); uploadState.failed = false;
+    await migrate(); setBusy(false);
+    if (uploadState.failed) setMsg('Algumas imagens não subiram para o Supabase (o bucket "mesa" existe?). Os jogadores podem não vê-las.');
+    setAllowDraw(true); room.join(newCode(), userName || 'Mestre', true);
+  };
+  const joinRoom = () => {
+    const code = codeIn.trim().toUpperCase(), name = (userName || nameIn).trim();
+    if (code.length < 4) return setMsg('Digite o código da sala.');
+    if (!name) return setMsg('Digite seu nome.');
+    localStorage.setItem('cronicas-name', name); room.join(code, name, false);
+  };
+  const leaveRoom = async () => {
+    const wasPlayer = inRoom && !gm;
+    if (inRoom && gm && room.status === 'on') await room.send('end');
+    room.leave(); if (wasPlayer) restoreLocal();
+  };
+  const copyInvite = () => {
+    const url = `${window.location.origin}${window.location.pathname}#mesa=${room.info!.code}`;
+    navigator.clipboard?.writeText(url).then(() => setMsg('Link de convite copiado!'), () => setMsg(url));
+  };
+
+  // ---------- desenho (canvas em coordenadas do mundo) ----------
+  const draw = () => {
+    const c = cvs.current, s = stage.current; if (!c || !s) return;
+    const w = s.clientWidth, h = s.clientHeight;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d')!; g.clearRect(0, 0, w, h);
+    g.save(); g.translate(view.x, view.y); g.scale(view.z, view.z);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const st of [...strokes, ...(cur.current ? [cur.current] : [])]) {
+      g.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
+      g.strokeStyle = st.color; g.lineWidth = st.size * (st.erase ? 4 : 1);
+      g.beginPath(); st.pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+      if (st.pts.length === 1) g.lineTo(st.pts[0][0] + 0.01, st.pts[0][1]);
+      g.stroke();
+    }
+    g.restore();
+  };
+  useEffect(draw, [strokes, view]);
+  useEffect(() => { if (visible) requestAnimationFrame(draw); }, [visible]);
+  useEffect(() => { const f = () => draw(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); });
+
+  const toWorld = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = stage.current!.getBoundingClientRect();
+    return [(e.clientX - r.left - view.x) / view.z, (e.clientY - r.top - view.y) / view.z];
+  };
+
+  // ---------- ponteiro no palco ----------
+  const onDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('.mesa-ui')) return;
+    const lid = (e.target as HTMLElement).closest('[data-lid]')?.getAttribute('data-lid');
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (tool !== 'move') { if (!canDraw) return; cur.current = { color, size: size / view.z, erase: tool === 'erase', pts: [toWorld(e)] }; draw(); return; }
+    const L = layers.find(l => l.id === lid);
+    if (L) {
+      if (gm) setSel(L.id);
+      if (!L.locked && (gm || L.owner === myId)) drag.current = { type: 'layer', id: L.id, sx: e.clientX, sy: e.clientY, ox: L.x, oy: L.y };
+    } else { setSel(null); drag.current = { type: 'pan', sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y }; }
+  };
+  const onMove = (e: React.PointerEvent) => {
+    if (cur.current) { cur.current.pts.push(toWorld(e)); draw(); return; }
+    const d = drag.current; if (!d) return;
+    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (d.type === 'pan') setView(v => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
+    else {
+      const x = d.ox + dx / view.z, y = d.oy + dy / view.z;
+      setLayers(ls => ls.map(l => l.id === d.id ? { ...l, x, y } : l));
+      if (inRoom && Date.now() - lastMove.current > 60) { lastMove.current = Date.now(); room.send('move', { id: d.id, x, y }); }
+    }
+  };
+  const onUp = () => {
+    if (cur.current) {
+      const s = cur.current; cur.current = null;
+      const q: Stroke = { ...s, pts: s.pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as [number, number]) };
+      setStrokes(a => [...a, q]); if (inRoom) room.send('stroke', q);
+    }
+    const d = drag.current;
+    if (d?.type === 'layer') {
+      const L = layersRef.current.find(l => l.id === d.id);
+      if (L) {
+        let { x, y } = L;
+        if (grid > 0 && L.kind === 'token') { x = Math.round(x / grid) * grid; y = Math.round(y / grid) * grid; setLayers(ls => ls.map(l => l.id === d.id ? { ...l, x, y } : l)); }
+        if (inRoom) room.send('move', { id: d.id, x, y });
+      }
+    }
+    drag.current = null;
+  };
+  useEffect(() => {
+    const el = stage.current; if (!el) return;
+    const h = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest('.log')) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top;
+      setView(v => { const z = Math.max(0.2, Math.min(4, v.z * (e.deltaY < 0 ? 1.1 : 0.9))); const k = z / v.z; return { z, x: mx - (mx - v.x) * k, y: my - (my - v.y) * k }; });
+    };
+    el.addEventListener('wheel', h, { passive: false });
+    return () => el.removeEventListener('wheel', h);
+  }, []);
+
+  // ---------- camadas ----------
+  const addLayer = async (kind: 'img' | 'token', f?: File) => {
+    if (!f || !gm) return;
+    try {
+      uploadState.failed = false;
+      const src = await uploadImage(f, kind, room.info?.code || 'local');
+      if (inRoom && uploadState.failed) setMsg('A imagem não subiu para o Supabase (o bucket "mesa" existe?). Os jogadores podem não vê-la.');
+      const cx = (stage.current!.clientWidth / 2 - view.x) / view.z, cy = (stage.current!.clientHeight / 2 - view.y) / view.z;
+      const sz = kind === 'img' ? 400 : grid || 50;
+      const l: Layer = { id: uid(), kind, src, name: f.name.replace(/\.[^.]+$/, ''), x: cx - sz / 2, y: cy - sz / 2, w: sz, h: sz, rot: 0, locked: false };
+      setLayers(a => [...a, l]); setSel(l.id);
+      if (kind === 'token') setMembers(m => [...m, { id: l.id, name: l.name, init: 0, img: src, master: false }]);
+    } catch { setMsg('Não foi possível enviar a imagem.'); }
+  };
+  const upd = (id: string, p: Partial<Layer>) => setLayers(a => a.map(l => l.id === id ? { ...l, ...p } : l));
+  const order = (id: string, dir: 1 | -1) => setLayers(a => { const i = a.findIndex(l => l.id === id), j = i + dir; if (i < 0 || j < 0 || j >= a.length) return a; const b = [...a]; [b[i], b[j]] = [b[j], b[i]]; return b; });
+  const del = (id: string) => { setLayers(a => a.filter(l => l.id !== id)); setMembers(m => m.filter(x => x.id !== id || x.master)); setSel(null); };
+  const S = gm ? layers.find(l => l.id === sel) : undefined;
+
+  // ---------- dados ----------
+  const roll = (sides: number) => {
+    const n = Math.max(1, Math.min(50, count)), rs = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * sides));
+    const total = rs.reduce((a, b) => a + b, 0), isSecret = master && secret;
+    const natural = sides >= 4 && rs.some(r => r === sides);
+    const r: Roll = { id: uid(), who: inRoom ? room.info!.name : master ? 'Mestre' : 'Jogador', text: `${n}d${sides}${n > 1 ? ' [' + rs.join(', ') + ']' : ''}`, total, secret: isSecret, crit: natural, sides };
+    setRolls(a => [r, ...a].slice(0, 50));
+    if (natural && !isSecret) setCrit({ v: sides, d: sides });
+    if (inRoom && !isSecret) room.send('roll', r);
+  };
+
+  // ---------- iniciativa ----------
+  const sorted = [...members].sort((a, b) => b.init - a.init);
+  const ordered = [...sorted.filter(m => !m.master), ...sorted.filter(m => m.master)];
+  const nextTurn = () => setTurn(t => (t + 1) % Math.max(1, ordered.length));
+  const upM = (id: string, p: Partial<Member>) => setMembers(a => a.map(m => m.id === id ? { ...m, ...p } : m));
+  const move = (id: string, dir: -1 | 1) => setMembers(a => {
+    const o = [...a].sort((x, y) => y.init - x.init).filter(m => !m.master), i = o.findIndex(m => m.id === id), j = i + dir;
+    if (j < 0 || j >= o.length) return a; const A = o[i], B = o[j]; const t = A.init;
+    return a.map(m => m.id === A.id ? { ...m, init: B.init === t ? t + (dir === -1 ? 1 : -1) : B.init } : m.id === B.id ? { ...m, init: t } : m);
+  });
+  const longPress = (id: string) => (e: React.PointerEvent) => { const x = e.clientX, y = e.clientY; pressTimer.current = window.setTimeout(() => setMenu({ id, x, y }), 550); };
+  const cancelPress = () => clearTimeout(pressTimer.current);
+  const M = menu && members.find(m => m.id === menu.id);
+  const sheetM = sheetOf ? members.find(m => m.id === sheetOf) : undefined;
+  const linkedSheet = sheetM?.sheetId ? sheetsSrc.find(f => f.id === sheetM.sheetId) : undefined;
+  const canEdit = !!sheetM && (!inRoom || gm || layers.find(l => l.id === sheetM.id)?.owner === myId);
+  const setVal = (bid: string, val: string) => {
+    if (!sheetM) return;
+    setMembers(a => a.map(m => (m.id === sheetM.id ? { ...m, sheetData: { ...(m.sheetData || {}), [bid]: val } } : m)));
+    if (inRoom) { editing.current = { mid: sheetM.id, until: Date.now() + 1500 }; if (!gm) room.send('sheetedit', { mid: sheetM.id, bid, val }); }
+  };
+  const goneSecs = room.goneAt ? Math.max(0, Math.ceil((room.goneAt - now) / 1000)) : 0;
+
+  return <div className="mesa">
+    <div className="mesa-stage" ref={stage} style={{ touchAction: 'none', cursor: tool === 'move' ? 'grab' : 'crosshair' }}
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <div className="mesa-world" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.z})` }}>
+        {showGrid && grid > 0 && <div className="mesa-grid" style={{ backgroundSize: `${grid}px ${grid}px` }} />}
+        {layers.map(l => <div key={l.id} data-lid={l.id} className={'mesa-layer ' + l.kind + (sel === l.id ? ' sel' : '')}
+          style={{ left: l.x, top: l.y, width: l.w, height: l.h, transform: `rotate(${l.rot}deg)`, pointerEvents: tool === 'move' ? 'auto' : 'none' }}>
+          {l.src && <img src={l.src} alt={l.name} draggable={false} />}{l.locked && <Lock size={12} className="lk" />}
+        </div>)}
+      </div>
+      <canvas ref={cvs} className="mesa-canvas" />
+      {crit && <div className="mesa-crit"><small>CRÍTICO!</small><b>{crit.v}</b><span>d{crit.d} · resultado natural máximo</span></div>}
+      {msg && <div className="mesa-toast">{msg}</div>}
+      {inRoom && !gm && room.status === 'connecting' && <div className="mesa-banner">Conectando à sala...</div>}
+      {inRoom && !gm && room.goneAt && room.status === 'on' && <div className="mesa-banner">{room.hostWas ? `O mestre saiu. A sala fecha em ${goneSecs}s se ele não voltar.` : `Procurando o mestre da sala... (${goneSecs}s)`}</div>}
+      {room.status === 'ended' && <div className="mesa-modal" style={{ position: 'absolute' }}><div><h3>Sala encerrada</h3><p>{room.hostWas || gm ? 'O mestre encerrou a sala ou saiu.' : 'Não encontrei essa sala (código errado, ou o mestre ainda não abriu).'}</p><button onClick={leaveRoom}>Fechar</button></div></div>}
+
+      <div className="mesa-ui mesa-tools">
+        <button className={tool === 'move' ? 'on' : ''} title="Mover" onClick={() => setTool('move')}><MousePointer2 size={16} /></button>
+        {canDraw && <>
+          <button className={tool === 'pen' ? 'on' : ''} title="Lápis" onClick={() => setTool('pen')}><Pencil size={16} /></button>
+          <button className={tool === 'erase' ? 'on' : ''} title="Borracha" onClick={() => setTool('erase')}><Eraser size={16} /></button>
+          <span className="sep" />
+          {COLORS.map(c => <button key={c} className={'sw' + (color === c && tool === 'pen' ? ' on' : '')} style={{ background: c }} onClick={() => { setColor(c); setTool('pen'); }} />)}
+          <input type="range" min={1} max={20} value={size} onChange={e => setSize(+e.target.value)} title="Espessura" />
+        </>}
+        {gm && <>
+          <button title="Limpar desenhos" onClick={() => { if (window.confirm('Apagar todos os desenhos?')) { setStrokes([]); if (inRoom) room.send('clear'); } }}><Trash2 size={16} /></button>
+          <span className="sep" />
+          <button title="Adicionar imagem/mapa" onClick={() => imgIn.current?.click()}><ImagePlus size={16} /></button>
+          <button title="Novo token" onClick={() => tokIn.current?.click()}><UserPlus size={16} /></button>
+          <input type="number" min={0} max={300} value={grid} title="Tamanho da grade (px, 0 = sem encaixe)" onChange={e => setGrid(Math.max(0, +e.target.value))} />
+        </>}
+        <button className={showGrid ? 'on' : ''} title="Grade" onClick={() => setShowGrid(v => !v)}><Grid3x3 size={16} /></button>
+        <button title="Centralizar" onClick={() => setView({ x: 0, y: 0, z: 1 })}><Hand size={16} /></button>
+        <input ref={imgIn} hidden type="file" accept="image/*" onChange={e => { addLayer('img', e.target.files?.[0]); e.target.value = ''; }} />
+        <input ref={tokIn} hidden type="file" accept="image/*" onChange={e => { addLayer('token', e.target.files?.[0]); e.target.value = ''; }} />
+      </div>
+
+      {S && <div className="mesa-ui mesa-sel">
+        <b>{S.name}</b>
+        <button title={S.locked ? 'Destravar' : 'Travar'} onClick={() => upd(S.id, { locked: !S.locked })}>{S.locked ? <Unlock size={15} /> : <Lock size={15} />}</button>
+        <button title="Trazer para frente" onClick={() => order(S.id, 1)}><ArrowUp size={15} /></button>
+        <button title="Enviar para trás" onClick={() => order(S.id, -1)}><ArrowDown size={15} /></button>
+        <label>Tam<input type="range" min={20} max={1200} value={S.w} onChange={e => upd(S.id, { w: +e.target.value, h: +e.target.value })} /></label>
+        <label>Giro<input type="range" min={0} max={359} value={S.rot} onChange={e => upd(S.id, { rot: +e.target.value })} /></label>
+        {inRoom && S.kind === 'token' && <label>Dono<select value={S.owner || ''} onChange={e => upd(S.id, { owner: e.target.value || undefined })}><option value="">Só o mestre</option>{room.peers.filter(p => !p.host).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+        <button title="Excluir" onClick={() => del(S.id)}><Trash2 size={15} /></button>
+      </div>}
+
+      <div className="mesa-ui mesa-room">
+        {!inRoom ? <>
+          <b><Users size={14} /> Sala online</b>
+          {!userName && <input placeholder="Seu nome" value={nameIn} onChange={e => setNameIn(e.target.value)} maxLength={24} />}
+          <div className="row">
+            <input placeholder="Código" value={codeIn} maxLength={8} onChange={e => setCodeIn(e.target.value.toUpperCase())} />
+            <button onClick={joinRoom}>Entrar</button>
+          </div>
+          {canHost ? <button onClick={createRoom} disabled={busy}>{busy ? 'Preparando...' : 'Criar sala (sou o mestre)'}</button> : <small>Para criar uma sala, faça login.</small>}
+        </> : <>
+          <b>Sala {room.info!.code}</b>
+          <small>{gm ? 'Você é o mestre' : 'Você é jogador'} · {room.peers.length} online</small>
+          <div className="row">
+            <button onClick={copyInvite}><Copy size={13} /> Convite</button>
+            <button onClick={leaveRoom}><LogOut size={13} /> {gm ? 'Encerrar' : 'Sair'}</button>
+          </div>
+          {gm && <label className="chk"><input type="checkbox" checked={allowDraw} onChange={e => setAllowDraw(e.target.checked)} /> Jogadores podem desenhar</label>}
+          <small>{room.peers.map(p => p.name + (p.host ? ' ★' : '')).join(', ')}</small>
+        </>}
+      </div>
+
+      <div className="mesa-ui mesa-dice">
+        <div className="row">
+          {!inRoom && <button className={asMaster ? 'on' : ''} onClick={() => setAsMaster(v => !v)} title="Alternar Mestre / Jogador">{asMaster ? 'Mestre' : 'Jogador'}</button>}
+          {master && <button className={secret ? 'on' : ''} onClick={() => setSecret(v => !v)} title="Rolagem secreta">{secret ? <EyeOff size={14} /> : <Eye size={14} />} {secret ? 'Secreta' : 'Pública'}</button>}
+          <label>Qtd<input type="number" min={1} max={50} value={count} onChange={e => setCount(+e.target.value)} /></label>
+        </div>
+        <div className="row">{DICE.map(d => <button key={d} onClick={() => roll(d)}>{d === 2 ? 'd2 🪙' : 'd' + d}</button>)}</div>
+        <div className="row"><label>dX<input type="number" min={2} max={1000} value={custom} onChange={e => setCustom(Math.max(2, +e.target.value))} /></label><button onClick={() => roll(custom)}><Dices size={14} /> Rolar d{custom}</button></div>
+        <div className="log">{rolls.filter(r => !r.secret || master).slice(0, 6).map(r => <div key={r.id} className={r.crit ? 'c' : ''}>{r.secret && '🔒 '}<b>{r.who}</b> {r.text} = <b>{r.total}</b>{r.crit && ' ★'}</div>)}</div>
+      </div>
+    </div>
+
+    <aside className="mesa-init">
+      <div className="hd"><b>TURNOS</b>{gm && <button onClick={nextTurn} title="Pular turno (Modo Deus)"><SkipForward size={14} /> Pular turno</button>}</div>
+      <div className="list">
+        {ordered.map((m, i) => <div key={m.id} className={'mem' + (m.master ? ' gm' : '') + (i === turn ? ' now' : '')}
+          onContextMenu={e => { e.preventDefault(); setMenu({ id: m.id, x: e.clientX, y: e.clientY }); }}
+          onPointerDown={longPress(m.id)} onPointerUp={cancelPress} onPointerLeave={cancelPress} onPointerMove={cancelPress}>
+          <div className="av">{m.img ? <img src={m.img} alt="" /> : m.name[0]}</div>
+          <span className="nm">{m.name}</span>
+          {m.master ? <small>MESTRE</small> : gm ? <>
+            <input type="number" value={m.init} onChange={e => upM(m.id, { init: +e.target.value })} title="Iniciativa" />
+            <button onClick={() => move(m.id, -1)}><ArrowUp size={12} /></button><button onClick={() => move(m.id, 1)}><ArrowDown size={12} /></button></> : <small>{m.init}</small>}
+        </div>)}
+      </div>
+      <small className="hint">Botão direito (ou toque longo) no nome para abrir o menu.</small>
+    </aside>
+    <input ref={memIn} hidden type="file" accept="image/*" onChange={async e => {
+      const f = e.target.files?.[0], id = memTarget.current; e.target.value = '';
+      if (!f || !id || !gm) return;
+      try { const s = await uploadImage(f, 'token', room.info?.code || 'local'); upM(id, { img: s }); setLayers(a => a.map(l => l.id === id ? { ...l, src: s } : l)); } catch { setMsg('Não foi possível enviar a imagem.'); }
+    }} />
+
+    {menu && M && <div className="mesa-menu" style={{ left: menu.x, top: menu.y }} onClick={e => e.stopPropagation()}>
+      {gm && <button onClick={() => { memTarget.current = M.id; memIn.current?.click(); setMenu(null); }}>Editar imagem</button>}
+      {gm && <button onClick={() => { const n = window.prompt('Novo nome:', M.name); if (n?.trim()) { upM(M.id, { name: n.trim() }); setLayers(a => a.map(l => l.id === M.id ? { ...l, name: n.trim() } : l)); } setMenu(null); }}>Editar nome</button>}
+      <button onClick={() => { setSheetOf(M.id); setMenu(null); }}><small>Entrar na ficha completa</small></button>
+      {gm && !M.master && <button onClick={() => { setMembers(a => a.filter(x => x.id !== M.id)); setMenu(null); }}><small>Remover da iniciativa</small></button>}
+    </div>}
+    {sheetM && <div className="mesa-modal" onClick={() => setSheetOf(null)}><div className="sm" onClick={e => e.stopPropagation()}>
+      <h3>Ficha — {sheetM.name}</h3>
+      {linkedSheet ? <>
+        <div className="sheet-canvas">{linkedSheet.blocks.map(b => <div key={b.id} className="sheet-block" style={{ left: b.x + '%', top: b.y + '%', width: b.w + '%', minHeight: b.h + '%', cursor: 'default' }}>
+          {(() => {
+            const v = sheetM.sheetData?.[b.id] ?? b.content;
+            if (b.type === 'heading') return <h3>{b.content}</h3>;
+            if (b.type === 'text') return canEdit ? <textarea value={v} onChange={e => setVal(b.id, e.target.value)} /> : <p>{v}</p>;
+            if (b.type === 'field') return <div className="fake-field"><small>{b.title || 'Campo'}</small>{canEdit ? <input value={v} onChange={e => setVal(b.id, e.target.value)} /> : <span>{v}</span>}</div>;
+            if (b.type === 'image') return <div className="fake-image">{b.content && <img src={b.content} alt="" />}</div>;
+            return <div className="fake-table"><b>{b.title || 'Tabela'}</b>{canEdit && <button className="tbl-edit" onClick={() => setTblEdit(tblEdit === b.id ? null : b.id)}>✎</button>}
+              {tblEdit === b.id && canEdit ? <textarea value={v} onChange={e => setVal(b.id, e.target.value)} /> : v.split('\\n').map((row, i) => <div key={i}>{row.split('|').map((c, j) => <span key={j}>{c}</span>)}</div>)}</div>;
+          })()}
+        </div>)}</div>
+        <div className="row">{gm && <button onClick={() => upM(sheetM.id, { sheetId: undefined })}>Trocar ficha</button>}<button onClick={() => setSheetOf(null)}>Fechar</button></div>
+      </> : gm ? <>
+        <p>{sheetM.sheetId ? 'A ficha vinculada não existe mais.' : 'Este personagem ainda não tem ficha. Escolha uma da biblioteca:'}</p>
+        {sheets.length === 0 && <p className="muted">Nenhuma ficha salva ainda. Crie uma no Modo Deus → Editor de fichas e clique em "Salvar ficha".</p>}
+        <div className="pick">{sheets.filter(f => f.id).map(f => <button key={f.id} onClick={() => upM(sheetM.id, { sheetId: f.id })}>{f.name}</button>)}</div>
+        <div className="row"><button onClick={() => { setSheetOf(null); onOpenEditor(); }}>Criar ficha no Modo Deus</button><button onClick={() => setSheetOf(null)}>Fechar</button></div>
+      </> : <>
+        <p>Este personagem ainda não tem ficha vinculada pelo mestre.</p>
+        <div className="row"><button onClick={() => setSheetOf(null)}>Fechar</button></div>
+      </>}
+    </div></div>}
+  </div>;
+}
