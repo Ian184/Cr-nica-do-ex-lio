@@ -65,3 +65,17 @@
 - Mesa: fichas editáveis (campos, textos e tabelas). Mestre edita todas; jogador edita a ficha do token do qual é dono; todos veem as mudanças.
 - `npm run build` agora é só `vite build` (o checador de tipos ficou em `npm run typecheck`). Adicionado `.gitignore`.
 - Rodar `supabase/migration_v1_8.sql`.
+
+## 1.9 — Pedidos dos jogadores
+- Pinça (dois dedos): com uma imagem selecionada (mestre) muda o tamanho dela; sem seleção, dá zoom no mapa.
+- Calculadora na barra da mesa (+ − × ÷ e parênteses; sem usar eval).
+- Dados: campo "fórmula" para rolar tipos diferentes juntos (ex.: 1d4+1d8+2, 2d6-1, 1d4,1d8). O CRÍTICO vale para o maior dado que deu o número máximo natural.
+- Login/cadastro: botão para ver a senha enquanto digita.
+
+## 2.0 — Acabamento: textos, livro, mídia, mesa
+- Removidos os textos de exemplo/protótipo (Modo Deus, Configurações, Visão geral, Mídia, cards e blocos decorativos).
+- Início: imagem no bloco principal e imagem no logo ("C"), pelo Modo Deus > Aparência. Sem imagem, o bloco some (sem arte de exemplo). Cards de sistema sem capa ficam só com texto.
+- Sistemas: alternância Blocos / Lista (lembra a escolha no navegador).
+- Livro: sumário e seções reais (cada item abre sua página), modo consulta com busca; títulos, etiqueta ("Conteúdo em preparação"), aviso e seções editáveis em Modo Deus > Editor de páginas > "Livro e sumário". Campos vazios somem.
+- Biblioteca de mídia: lista as imagens do Storage (pasta, tamanho, data), copia link, exclui (proprietário). Rodar `supabase/migration_v1_9.sql`.
+- Mesa: zoom do mapa de 0,02x a 20x; imagens de 1 a 40000 px (tokens continuam até 1200); "Encaixar na grade" por peça; duplicar peça; "bloco de cor" do tamanho da grade; aviso quando a mesa fica grande demais para sincronizar.
