@@ -79,3 +79,11 @@
 - Livro: sumário e seções reais (cada item abre sua página), modo consulta com busca; títulos, etiqueta ("Conteúdo em preparação"), aviso e seções editáveis em Modo Deus > Editor de páginas > "Livro e sumário". Campos vazios somem.
 - Biblioteca de mídia: lista as imagens do Storage (pasta, tamanho, data), copia link, exclui (proprietário). Rodar `supabase/migration_v1_9.sql`.
 - Mesa: zoom do mapa de 0,02x a 20x; imagens de 1 a 40000 px (tokens continuam até 1200); "Encaixar na grade" por peça; duplicar peça; "bloco de cor" do tamanho da grade; aviso quando a mesa fica grande demais para sincronizar.
+
+## 2.1 — Fichas (modelos e cópias), páginas, texto formatado, esqueci a senha
+- Fichas com várias páginas (como um PDF) no construtor; novos elementos: Marcar (checkbox) e Contador (+/−).
+- Modelos: o proprietário cria e publica; cada pessoa logada cria a sua cópia em "Fichas" (salva no Supabase, tabela `character_sheets`) e edita à vontade.
+- Mesa: o dono do token pode "Usar uma das minhas fichas" e "Salvar na minha ficha"; o mestre vincula o modelo e vê/edita.
+- Textos de RPG (seções do livro e blocos de texto das fichas): `# título`, `## médio`, `### pequeno`, `- lista`, `**negrito**`.
+- "Esqueci a senha": e-mail com link; ao voltar ao site abre a tela de nova senha.
+- Rodar `supabase/migration_v2_1.sql`.

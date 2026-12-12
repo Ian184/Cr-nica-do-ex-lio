@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Lock, Unlock, ArrowUp, ArrowDown, Pencil, Eraser, MousePointer2, Trash2, UserPlus, SkipForward, Grid3x3, Dices, Eye, EyeOff, Hand, Users, Copy, LogOut, Calculator, Square } from 'lucide-react';
 import { useRoom, newCode } from './room';
 import { uploadImage, uploadState } from './media';
+import { SheetView, SheetDoc } from './sheetview';
+import { listMySheets, saveMySheet, MySheet } from './sheets-db';
 
 type Layer = { id: string; kind: 'img' | 'token'; src: string; name: string; x: number; y: number; w: number; h: number; rot: number; locked: boolean; owner?: string; snap?: boolean; color?: string };
-type Member = { id: string; name: string; init: number; img: string; master: boolean; sheetId?: string; sheetData?: Record<string, string> };
-type SheetLite = { id?: string; name: string; blocks: { id: string; type: string; x: number; y: number; w: number; h: number; content: string; title?: string }[] };
+type Member = { id: string; name: string; init: number; img: string; master: boolean; sheetId?: string; sheetData?: Record<string, string>; copyId?: string };
+type SheetLite = SheetDoc;
 type Roll = { id: string; who: string; text: string; total: number; secret: boolean; crit: boolean; sides: number };
 type Stroke = { color: string; size: number; erase: boolean; pts: [number, number][] };
 type Tool = 'move' | 'pen' | 'erase';
@@ -116,7 +118,7 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
   const [formula, setFormula] = useState('');
   const [calc, setCalc] = useState(false);
   const editing = useRef<{ mid: string; until: number } | null>(null);
-  const [tblEdit, setTblEdit] = useState<string | null>(null);
+  const [myCopies, setMyCopies] = useState<MySheet[]>([]);
 
   // ---------- sala (multiplayer) ----------
   const pushState = () => {
@@ -152,6 +154,10 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
       const L = layersRef.current.find(l => l.id === d.mid);
       if (!fromHost && (!L || L.owner !== from)) return;
       setMembers(a => a.map(m => (m.id === d.mid ? { ...m, sheetData: { ...(m.sheetData || {}), [d.bid]: d.val } } : m)));
+    } else if (ev === 'sheetcopy') {
+      const L = layersRef.current.find(l => l.id === d.mid);
+      if (!fromHost && (!L || L.owner !== from)) return;
+      setMembers(a => a.map(m => (m.id === d.mid ? { ...m, copyId: d.copyId } : m)));
     } else if (ev === 'stroke') {
       if (fromHost || allowRef.current) setStrokes(a => [...a, d]);
     } else if (ev === 'roll') {
@@ -410,6 +416,16 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
     setMembers(a => a.map(m => (m.id === sheetM.id ? { ...m, sheetData: { ...(m.sheetData || {}), [bid]: val } } : m)));
     if (inRoom) { editing.current = { mid: sheetM.id, until: Date.now() + 1500 }; if (!gm) room.send('sheetedit', { mid: sheetM.id, bid, val }); }
   };
+  useEffect(() => { if (sheetOf) listMySheets().then(setMyCopies); }, [sheetOf]);
+  const importCopy = (cid: string) => {
+    const c = myCopies.find(x => x.id === cid); if (!c || !sheetM) return;
+    if (gm) { setMembers(a => a.map(m => (m.id === sheetM.id ? { ...m, sheetId: c.template_id, sheetData: { ...c.values }, copyId: c.id } : m))); return; }
+    Object.entries(c.values || {}).forEach(([k, v]) => setVal(k, v as string));
+    setMembers(a => a.map(m => (m.id === sheetM.id ? { ...m, copyId: c.id } : m)));
+    room.send('sheetcopy', { mid: sheetM.id, copyId: c.id });
+  };
+  const saveCopy = async () => { if (!sheetM?.copyId) return; const e = await saveMySheet(sheetM.copyId, sheetM.sheetData || {}); setMsg(e || 'Salvo na sua ficha!'); };
+  const copyOptions = myCopies.filter(c => gm || c.template_id === sheetM?.sheetId);
   const goneSecs = room.goneAt ? Math.max(0, Math.ceil((room.goneAt - now) / 1000)) : 0;
 
   return <div className="mesa">
@@ -537,17 +553,11 @@ export default function MesaDigital({ sheets, onOpenEditor, visible, userName, c
     {sheetM && <div className="mesa-modal" onClick={() => setSheetOf(null)}><div className="sm" onClick={e => e.stopPropagation()}>
       <h3>Ficha — {sheetM.name}</h3>
       {linkedSheet ? <>
-        <div className="sheet-canvas">{linkedSheet.blocks.map(b => <div key={b.id} className="sheet-block" style={{ left: b.x + '%', top: b.y + '%', width: b.w + '%', minHeight: b.h + '%', cursor: 'default' }}>
-          {(() => {
-            const v = sheetM.sheetData?.[b.id] ?? b.content;
-            if (b.type === 'heading') return <h3>{b.content}</h3>;
-            if (b.type === 'text') return canEdit ? <textarea value={v} onChange={e => setVal(b.id, e.target.value)} /> : <p>{v}</p>;
-            if (b.type === 'field') return <div className="fake-field"><small>{b.title || 'Campo'}</small>{canEdit ? <input value={v} onChange={e => setVal(b.id, e.target.value)} /> : <span>{v}</span>}</div>;
-            if (b.type === 'image') return <div className="fake-image">{b.content && <img src={b.content} alt="" />}</div>;
-            return <div className="fake-table"><b>{b.title || 'Tabela'}</b>{canEdit && <button className="tbl-edit" onClick={() => setTblEdit(tblEdit === b.id ? null : b.id)}>✎</button>}
-              {tblEdit === b.id && canEdit ? <textarea value={v} onChange={e => setVal(b.id, e.target.value)} /> : v.split('\\n').map((row, i) => <div key={i}>{row.split('|').map((c, j) => <span key={j}>{c}</span>)}</div>)}</div>;
-          })()}
-        </div>)}</div>
+        <SheetView sheet={linkedSheet} values={sheetM.sheetData || {}} canEdit={canEdit} onChange={setVal} />
+        {canEdit && (copyOptions.length > 0 || (sheetM.copyId && myCopies.some(c => c.id === sheetM.copyId))) && <div className="row">
+          {copyOptions.length > 0 && <select value="" onChange={e => { if (e.target.value) importCopy(e.target.value); }}><option value="">Usar uma das minhas fichas…</option>{copyOptions.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+          {sheetM.copyId && myCopies.some(c => c.id === sheetM.copyId) && <button onClick={saveCopy}>Salvar na minha ficha</button>}
+        </div>}
         <div className="row">{gm && <button onClick={() => upM(sheetM.id, { sheetId: undefined })}>Trocar ficha</button>}<button onClick={() => setSheetOf(null)}>Fechar</button></div>
       </> : gm ? <>
         <p>{sheetM.sheetId ? 'A ficha vinculada não existe mais.' : 'Este personagem ainda não tem ficha. Escolha uma da biblioteca:'}</p>

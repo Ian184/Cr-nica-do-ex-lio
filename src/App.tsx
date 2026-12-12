@@ -11,11 +11,14 @@ import { useAuth, AuthModal, AdminAccess, LockCard } from './auth';
 import { fetchPublished, publishAll } from './content';
 import { uploadImage as uploadToStorage } from './media';
 import { MediaAdmin } from './media-admin';
+import { Rich } from './rich';
+import { BlockBody } from './sheetview';
+import { FichasPage } from './fichas';
 import './mesa.css';
 
-type Page = 'home' | 'systems' | 'community' | 'about' | 'faq' | 'system' | 'god' | 'mesa' | 'locked';
-type Block = { id:string; type:'text'|'heading'|'image'|'table'|'field'; x:number; y:number; w:number; h:number; content:string; title?:string };
-type Sheet = { id?:string; name:string; blocks:Block[] };
+type Page = 'home' | 'systems' | 'community' | 'about' | 'faq' | 'system' | 'god' | 'mesa' | 'locked' | 'sheets';
+type Block = { id:string; page?:number; type:'text'|'heading'|'image'|'table'|'field'|'check'|'counter'; x:number; y:number; w:number; h:number; content:string; title?:string };
+type Sheet = { id?:string; name:string; blocks:Block[]; pages?:number };
 type Section = { id:string; title:string; body:string };
 type Book = { label:string; toc:string; consult:string; badge:string; notice:string; sections:Section[] };
 const defaultBook=():Book=>({label:'Crônicas do Exílio · Livro do sistema',toc:'Sumário',consult:'Consulta rápida',badge:'',notice:'',sections:[['sec-apresentacao','Apresentação'],['sec-regras','Regras gerais'],['sec-personagens','Personagens'],['sec-equipamentos','Equipamentos'],['sec-criaturas','Criaturas']].map(([id,title])=>({id,title,body:''}))});
@@ -81,6 +84,7 @@ export default function App(){
   const [sysView,setSysView]=useState<'grid'|'list'>(()=>localStorage.getItem('cronicas-sysview')==='list'?'list':'grid');
   const [secId,setSecId]=useState('');
   const [consultQ,setConsultQ]=useState('');
+  const [pg,setPg]=useState(0);
   const heroFileRef=useRef<HTMLInputElement>(null); const logoFileRef=useRef<HTMLInputElement>(null);
   const [systemPages,setSystemPages]=useState<Record<string,Partial<SystemPage>>>(saved?.systemPages || {});
   const [editSys,setEditSys]=useState('');
@@ -118,6 +122,7 @@ export default function App(){
   const sp=pageOf(activeSystemName);
   const bookOf=(n:string):Book=>({...defaultBook(),...(books[n]||{})});
   const setBook=(n:string,p:Partial<Book>)=>setBooks(b=>({...b,[n]:{...bookOf(n),...p}}));
+  useEffect(()=>{ if(auth.recovering) setShowAccount(true); },[auth.recovering]);
   const pickSite=async(kind:'heroImage'|'logoImage',f?:File)=>{ if(!f)return; try{ updateDraft(kind,await uploadToStorage(f,kind==='logoImage'?'token':'img','site')); }catch{ setNotice('Não foi possível enviar a imagem.'); } };
   const editName=editSys&&systems.includes(editSys)?editSys:data.systemName;
   const saveSheet=()=>{const id=sheet.id||Math.random().toString(36).slice(2,9);const f={...sheet,id};setSheet(f);setLibrary(l=>l.some(x=>x.id===id)?l.map(x=>x.id===id?f:x):[...l,f]);setNotice('Ficha salva na biblioteca.');};
@@ -142,9 +147,12 @@ export default function App(){
   const updateDraft=<K extends keyof SiteData,>(key:K,value:SiteData[K])=>setDraft(d=>({...d,[key]:value}));
   const publishDraft=()=>{setData(draft);setNotice('Alterações publicadas neste navegador.');};
   const addBlock=(type:Block['type'])=>{
-    const b:Block={id:uid(),type,x:8+(sheet.blocks.length%3)*5,y:8+(sheet.blocks.length%5)*5,w:type==='image'?24:42,h:type==='table'?24:12,content:type==='heading'?'Novo título':type==='text'?'Digite seu texto':type==='field'?'Novo campo':'',title:type==='image'?'Imagem':type==='table'?'Tabela':'Elemento'};
+    const b:Block={id:uid(),type,x:8+(sheet.blocks.length%3)*5,y:8+(sheet.blocks.length%5)*5,w:type==='image'?24:42,h:type==='table'?24:12,content:type==='heading'?'Novo título':type==='text'?'Digite seu texto':type==='field'?'Novo campo':type==='check'||type==='counter'?'0':'',title:type==='image'?'Imagem':type==='table'?'Tabela':type==='check'?'Marcar':type==='counter'?'Contador':'Elemento',page:pg};
     setSheet(s=>({...s,blocks:[...s.blocks,b]}));setSelected(b.id);
   };
+  const addPage=()=>{setSheet(x=>({...x,pages:(x.pages||1)+1}));setPg(sheet.pages||1);setSelected(null);};
+  const removePage=()=>{ if(!window.confirm('Remover a página '+(pg+1)+' e tudo que há nela?'))return; setSheet(x=>({...x,pages:Math.max(1,(x.pages||1)-1),blocks:x.blocks.filter(b=>(b.page??0)!==pg).map(b=>(b.page??0)>pg?{...b,page:(b.page??0)-1}:b)})); setPg(v=>Math.max(0,v-1)); setSelected(null); };
+  useEffect(()=>{ if(pg>=(sheet.pages||1)) setPg(0); },[sheet.id,sheet.pages]);
   const updateBlock=(id:string,patch:Partial<Block>)=>setSheet(s=>({...s,blocks:s.blocks.map(b=>b.id===id?{...b,...patch}:b)}));
   const deleteBlock=(id:string)=>{setSheet(s=>({...s,blocks:s.blocks.filter(b=>b.id!==id)}));setSelected(null);};
   const onDrop=(e:React.DragEvent<HTMLDivElement>)=>{
@@ -166,7 +174,7 @@ export default function App(){
   };
   const navItems:[Page,string,React.ReactNode][]=[
     ['home',data.siteName,<Home size={16}/>],['systems','Sistemas',<Library size={16}/>],
-    ['mesa','Mesa Digital',<Library size={16}/>],['community','Comunidade',<Users size={16}/>],['about','Sobre',<Info size={16}/>],['faq','FAQ',<CircleHelp size={16}/>]
+    ['mesa','Mesa Digital',<Library size={16}/>],['sheets','Fichas',<FileText size={16}/>],['community','Comunidade',<Users size={16}/>],['about','Sobre',<Info size={16}/>],['faq','FAQ',<CircleHelp size={16}/>]
   ];
   const searchText=(data.systemName+' '+data.systemDescription).toLowerCase().includes(query.toLowerCase());
 
@@ -202,20 +210,20 @@ export default function App(){
       <button className="backbtn" onClick={()=>go('systems')}><ChevronLeft size={16}/> Voltar aos sistemas</button>
       {(()=>{
         const book=bookOf(activeSystemName); const secs=book.sections; const cur=secs.find(x=>x.id===secId)||secs[0]; const idx=cur?secs.indexOf(cur):0;
-        const paras=(t:string)=>t.split(/\n{2,}/).map(x=>x.trim()).filter(Boolean).map((x,i)=><p key={i}>{x}</p>);
         const cq=consultQ.trim().toLowerCase(); const hits=cq?secs.filter(x=>(x.title+' '+x.body).toLowerCase().includes(cq)):[];
         return <>
           <div className="system-heading"><div><div className="eyebrow">SISTEMA INDEPENDENTE</div><h1>{activeSystemName}</h1>{sp.subtitle&&<p>{sp.subtitle}</p>}</div>{book.badge&&<span className="tag">{book.badge}</span>}</div>
           {sp.description&&<p className="lead">{sp.description}</p>}
           <div className="mode-switch"><button className={bookMode==='book'?'chosen':''} onClick={()=>setBookMode('book')}><BookOpen size={16}/> Modo livro</button><button className={bookMode==='consult'?'chosen':''} onClick={()=>setBookMode('consult')}><Search size={16}/> Modo consulta</button></div>
           {bookMode==='book'
-            ?<div className="book-wrap"><aside className="book-toc"><b>{book.toc.toUpperCase()}</b>{secs.map(x=><button key={x.id} className={cur?.id===x.id?'active':''} onClick={()=>setSecId(x.id)}>{x.title}</button>)}</aside><article className="book-page">{book.label&&<div className="book-kicker">{book.label.toUpperCase()}</div>}<h2>{activeSystemName}</h2>{sp.subtitle&&<p className="book-sub">{sp.subtitle}</p>}<div className="book-rule"/>{cur&&<><h3>{cur.title}</h3>{paras(cur.body)}</>}{book.notice&&<div className="placeholder-note"><AlertTriangle size={17}/> {book.notice}</div>}<div className="page-number">{cur?idx+1:''}</div></article></div>
-            :<div className="consult-layout"><aside className="consult-nav"><b>{book.consult.toUpperCase()}</b>{secs.map(x=><button key={x.id} className={cur?.id===x.id?'active':''} onClick={()=>{setSecId(x.id);setConsultQ('');}}>{x.title}</button>)}</aside><section className="consult-content"><div className="searchbar" style={{margin:'0 0 18px'}}><Search/><input value={consultQ} onChange={e=>setConsultQ(e.target.value)} placeholder="Buscar no livro..."/></div>{cq?(hits.length?hits.map(x=><button key={x.id} className="consult-hit" onClick={()=>{setSecId(x.id);setConsultQ('');}}><b>{x.title}</b><span>{x.body.slice(0,140)}</span></button>):<p className="muted">Nada encontrado.</p>):(cur&&<><h2>{cur.title}</h2>{paras(cur.body)}</>)}</section></div>}
+            ?<div className="book-wrap"><aside className="book-toc"><b>{book.toc.toUpperCase()}</b>{secs.map(x=><button key={x.id} className={cur?.id===x.id?'active':''} onClick={()=>setSecId(x.id)}>{x.title}</button>)}</aside><article className="book-page">{book.label&&<div className="book-kicker">{book.label.toUpperCase()}</div>}<h2>{activeSystemName}</h2>{sp.subtitle&&<p className="book-sub">{sp.subtitle}</p>}<div className="book-rule"/>{cur&&<><h3>{cur.title}</h3><div className="rich"><Rich text={cur.body}/></div></>}{book.notice&&<div className="placeholder-note"><AlertTriangle size={17}/> {book.notice}</div>}<div className="page-number">{cur?idx+1:''}</div></article></div>
+            :<div className="consult-layout"><aside className="consult-nav"><b>{book.consult.toUpperCase()}</b>{secs.map(x=><button key={x.id} className={cur?.id===x.id?'active':''} onClick={()=>{setSecId(x.id);setConsultQ('');}}>{x.title}</button>)}</aside><section className="consult-content"><div className="searchbar" style={{margin:'0 0 18px'}}><Search/><input value={consultQ} onChange={e=>setConsultQ(e.target.value)} placeholder="Buscar no livro..."/></div>{cq?(hits.length?hits.map(x=><button key={x.id} className="consult-hit" onClick={()=>{setSecId(x.id);setConsultQ('');}}><b>{x.title}</b><span>{x.body.slice(0,140)}</span></button>):<p className="muted">Nada encontrado.</p>):(cur&&<><h2>{cur.title}</h2><div className="rich"><Rich text={cur.body}/></div></>)}</section></div>}
         </>;
       })()}
       {auth.isOwner&&<section className="sheet-entry"><div><div className="eyebrow">FERRAMENTA DE CRIAÇÃO</div><h2>Editor de fichas</h2><p>Monte uma ficha do seu jeito, movendo elementos pelo espaço de trabalho.</p></div><button className="primary" onClick={()=>go('god')}>Abrir ferramentas <ChevronRight size={16}/></button></section>}
     </main>}
 
+    {page==='sheets' && <main className="main page-main systems-wide"><FichasPage templates={library} loggedIn={!!auth.user} onLogin={()=>setShowAccount(true)}/></main>}
     {page==='locked' && <LockCard onOpen={()=>setShowAccount(true)}/>}
     <div style={{display:page==='mesa'?'block':'none'}}><MesaDigital sheets={library} onOpenEditor={()=>{setGodTab('sheet');go('god');}} visible={page==='mesa'} userName={auth.name} canHost={!auth.configured||!!auth.user} initialCode={((window.location.hash.match(/^#mesa=([A-Za-z0-9]{4,8})/)||[])[1]||'').toUpperCase()}/></div>
 
@@ -239,10 +247,10 @@ export default function App(){
         {godTab==='content'&&<div className="cms-grid"><div className="form-panel"><h2>Gerenciar FAQ</h2><label>Pergunta<input value={newFaqQuestion} onChange={e=>setNewFaqQuestion(e.target.value)} placeholder="Digite a pergunta"/></label><label>Resposta<textarea value={newFaqAnswer} onChange={e=>setNewFaqAnswer(e.target.value)} placeholder="Escreva a resposta"/></label><button className="primary" onClick={()=>{if(!newFaqQuestion.trim()||!newFaqAnswer.trim()){setNotice('Preencha pergunta e resposta.');return;}setFaqItems(items=>[...items,{id:uid(),question:newFaqQuestion.trim(),answer:newFaqAnswer.trim()}]);setNewFaqQuestion('');setNewFaqAnswer('');setNotice('Pergunta adicionada ao FAQ.');}}><Plus size={15}/> Adicionar pergunta</button><div className="cms-list">{faqItems.map(item=><div className="cms-item" key={item.id}><div><b>{item.question}</b><p>{item.answer}</p></div><button className="iconbtn danger-icon" onClick={()=>setFaqItems(items=>items.filter(x=>x.id!==item.id))}><Trash2 size={15}/></button></div>)}</div></div><div className="form-panel"><h2>Créditos e colaboradores</h2><label>Nome<input value={newCreditName} onChange={e=>setNewCreditName(e.target.value)} placeholder="Nome ou identificação pública"/></label><label>Contribuição<input value={newCreditRole} onChange={e=>setNewCreditRole(e.target.value)} placeholder="Autor, playtester, arte..."/></label><button className="primary" onClick={()=>{if(!newCreditName.trim()||!newCreditRole.trim()){setNotice('Preencha nome e contribuição.');return;}setCredits(items=>[...items,{id:uid(),name:newCreditName.trim(),role:newCreditRole.trim()}]);setNewCreditName('');setNewCreditRole('');setNotice('Crédito adicionado.');}}><Plus size={15}/> Adicionar crédito</button><div className="cms-list">{credits.map(item=><div className="cms-item" key={item.id}><div><b>{item.name}</b><p>{item.role}</p></div><button className="iconbtn danger-icon" onClick={()=>setCredits(items=>items.filter(x=>x.id!==item.id))}><Trash2 size={15}/></button></div>)}</div></div></div>}
         {godTab==='community'&&<div className="cms-grid"><div className="form-panel"><h2>Configuração da comunidade</h2><label>Link do Discord ou comunidade<input value={communityUrl} onChange={e=>setCommunityUrl(e.target.value)} placeholder="https://discord.gg/..."/></label><label>Texto de apresentação<textarea value={draft.communityText} onChange={e=>updateDraft('communityText',e.target.value)}/></label><label>Relatar um problema — texto<textarea value={draft.reportText??''} onChange={e=>updateDraft('reportText',e.target.value)}/></label><label>Relatar um problema — contato ou link<input value={draft.reportContact??''} onChange={e=>updateDraft('reportContact',e.target.value)} placeholder="https://... ou e-mail"/></label><button className="primary" onClick={()=>{setData(d=>({...d,communityText:draft.communityText,reportText:draft.reportText??d.reportText,reportContact:draft.reportContact??d.reportContact}));setNotice('Informações da comunidade publicadas.');}}><Save size={15}/> Publicar comunidade</button></div><div className="form-panel"><h2>Mural de comunicados</h2><label>Título<input value={newPostTitle} onChange={e=>setNewPostTitle(e.target.value)} placeholder="Título do aviso"/></label><label>Comunicado<textarea value={newPostBody} onChange={e=>setNewPostBody(e.target.value)} placeholder="Texto do comunicado"/></label><button className="primary" onClick={()=>{if(!newPostTitle.trim()||!newPostBody.trim()){setNotice('Preencha título e comunicado.');return;}setPosts(items=>[{id:uid(),title:newPostTitle.trim(),body:newPostBody.trim(),date:new Date().toLocaleDateString('pt-BR')},...items]);setNewPostTitle('');setNewPostBody('');setNotice('Comunicado publicado no mural local.');}}><Plus size={15}/> Publicar aviso</button><div className="cms-list">{posts.map(post=><div className="cms-item" key={post.id}><div><small>{post.date}</small><b>{post.title}</b><p>{post.body}</p></div><button className="iconbtn danger-icon" onClick={()=>setPosts(items=>items.filter(x=>x.id!==post.id))}><Trash2 size={15}/></button></div>)}</div></div></div>}
         {godTab==='sheet'&&<div className="sheet-editor">
-          <div className="sheet-toolbar"><div><h2>Construtor visual de fichas</h2><p>Arraste os elementos no papel. Selecione um elemento para editar.</p></div><div className="toolbar-buttons"><button onClick={()=>addBlock('heading')}><Type/> Título</button><button onClick={()=>addBlock('text')}><FileText/> Texto</button><button onClick={()=>addBlock('field')}><SquarePlus/> Campo</button><button onClick={()=>addBlock('table')}><Table2/> Tabela</button><button onClick={()=>addBlock('image')}><ImagePlus/> Imagem</button></div></div>
-          <div className="builder-grid"><div className="canvas-wrap"><div className="paper-label">FOLHA A4 · ÁREA DE EDIÇÃO</div><div className="sheet-canvas" ref={canvasRef} onDragOver={e=>e.preventDefault()} onDrop={onDrop}>
-            {sheet.blocks.map(b=><div key={b.id} draggable onDragStart={e=>e.dataTransfer.setData('text/plain',b.id)} onClick={()=>setSelected(b.id)} className={'sheet-block '+(selected===b.id?'picked':'')} style={{left:b.x+'%',top:b.y+'%',width:b.w+'%',minHeight:b.h+'%'}}>
-              {b.type==='heading'?<h3>{b.content}</h3>:b.type==='text'?<p>{b.content}</p>:b.type==='field'?<div className="fake-field"><small>{b.title||'Campo'}</small><span>{b.content}</span></div>:b.type==='image'?<div className="fake-image">{b.content?<img src={b.content} alt="Imagem da ficha"/>:<><ImagePlus/><span>{b.title||'Adicionar imagem'}</span></>}</div>:<div className="fake-table"><b>{b.title||'Tabela'}</b>{b.content.split('\\n').map((row,i)=><div key={i}>{row.split('|').map((cell,j)=><span key={j}>{cell}</span>)}</div>)}</div>}
+          <div className="sheet-toolbar"><div><h2>Construtor visual de fichas</h2><p>Arraste os elementos no papel. Selecione um elemento para editar.</p></div><div className="toolbar-buttons"><button onClick={()=>addBlock('heading')}><Type/> Título</button><button onClick={()=>addBlock('text')}><FileText/> Texto</button><button onClick={()=>addBlock('field')}><SquarePlus/> Campo</button><button onClick={()=>addBlock('table')}><Table2/> Tabela</button><button onClick={()=>addBlock('image')}><ImagePlus/> Imagem</button><button onClick={()=>addBlock('check')}><Check/> Marcar</button><button onClick={()=>addBlock('counter')}><Plus/> Contador</button></div></div>
+          <div className="builder-grid"><div className="canvas-wrap"><div className="paper-label">FOLHA A4 · PÁGINA {pg+1} DE {sheet.pages||1}</div><div className="page-ctl"><button className="secondary" disabled={pg===0} onClick={()=>{setPg(pg-1);setSelected(null);}}>◀</button><button className="secondary" disabled={pg>=(sheet.pages||1)-1} onClick={()=>{setPg(pg+1);setSelected(null);}}>▶</button><button className="secondary" onClick={addPage}><Plus size={14}/> Nova página</button>{(sheet.pages||1)>1&&<button className="danger" onClick={removePage}>Remover página</button>}</div><div className="sheet-canvas" ref={canvasRef} onDragOver={e=>e.preventDefault()} onDrop={onDrop}>
+            {sheet.blocks.filter(b=>(b.page??0)===pg).map(b=><div key={b.id} draggable onDragStart={e=>e.dataTransfer.setData('text/plain',b.id)} onClick={()=>setSelected(b.id)} className={'sheet-block '+(selected===b.id?'picked':'')} style={{left:b.x+'%',top:b.y+'%',width:b.w+'%',minHeight:b.h+'%'}}>
+              <BlockBody b={b} value={b.content}/>
               <span className="move-hint"><Move size={11}/></span>
             </div>)}
           </div></div>
@@ -277,7 +285,8 @@ function BookEditor({name,book,onChange}:{name:string;book:Book;onChange:(p:Part
     <h3 style={{margin:'14px 0 6px'}}>Seções do sumário</h3>
     {book.sections.map((x,i)=><div key={x.id} style={{border:'1px solid #ffffff1f',borderRadius:10,padding:10,marginBottom:10,display:'grid',gap:8}}>
       <div style={{display:'flex',gap:6}}><input style={{flex:1}} value={x.title} onChange={e=>setSec(i,{title:e.target.value})}/><button className="secondary" onClick={()=>mv(i,-1)}>↑</button><button className="secondary" onClick={()=>mv(i,1)}>↓</button><button className="danger" onClick={()=>{if(window.confirm('Excluir a seção "'+x.title+'"?'))onChange({sections:book.sections.filter((_,k)=>k!==i)});}}><Trash2 size={15}/></button></div>
-      <textarea rows={6} value={x.body} placeholder="Escreva o conteúdo desta seção. Uma linha em branco separa os parágrafos." onChange={e=>setSec(i,{body:e.target.value})}/>
+      <textarea rows={6} value={x.body} placeholder="Escreva o conteúdo desta seção." onChange={e=>setSec(i,{body:e.target.value})}/>
+      <small className="muted"># título grande · ## título médio · ### título pequeno · - item de lista · **negrito** · linha em branco = novo parágrafo</small>
     </div>)}
     <button className="secondary" onClick={()=>onChange({sections:[...book.sections,{id:'sec-'+Math.random().toString(36).slice(2,8),title:'Nova seção',body:''}]})}><Plus size={15}/> Adicionar seção</button>
   </div>;

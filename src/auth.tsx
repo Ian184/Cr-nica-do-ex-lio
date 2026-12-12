@@ -11,13 +11,14 @@ export function useAuth() {
   const [profile, setProfile] = useState<Profile>(null);
   const [ready, setReady] = useState(!supabase);
   const [privateSite, setPrivateSite] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
     supabase.from('site_settings').select('private_site').eq('id', 1).maybeSingle()
       .then(({ data }) => setPrivateSite(!!data?.private_site));
     supabase.auth.getSession().then(({ data }) => { setUser(data.session?.user ?? null); setReady(true); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((ev, s) => { if (ev === 'PASSWORD_RECOVERY') setRecovering(true); setUser(s?.user ?? null); });
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -39,7 +40,7 @@ export function useAuth() {
 
   const configured = !!supabase;
   return {
-    configured, ready, user, profile, privateSite,
+    configured, ready, user, profile, privateSite, recovering,
     isOwner: !configured || profile?.role === 'owner',
     locked: configured && ready && privateSite && !user,
     name: profile?.username || user?.email || '',
@@ -51,6 +52,15 @@ export function useAuth() {
       const { data, error } = await supabase!.auth.signUp({ email, password, options: { data: { username, gender, accepted_terms: true } } });
       if (error) return error.message;
       return data.session ? '' : 'Conta criada! Confirme o e-mail que enviamos e depois entre.';
+    },
+    async resetPassword(email: string) {
+      const { error } = await supabase!.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+      return error ? error.message : '';
+    },
+    async updatePassword(password: string) {
+      const { error } = await supabase!.auth.updateUser({ password });
+      if (!error) setRecovering(false);
+      return error ? error.message : '';
     },
     async signOut() { await supabase!.auth.signOut(); },
     async setPrivate(v: boolean) {
@@ -76,6 +86,7 @@ export function AuthModal({ auth, onClose }: { auth: Auth; onClose: () => void }
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
+  const [newPass, setNewPass] = useState('');
 
   const submit = async () => {
     setMsg('');
@@ -93,7 +104,12 @@ export function AuthModal({ auth, onClose }: { auth: Auth; onClose: () => void }
   return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}>
     <button className="modal-close" onClick={onClose}><X /></button>
     <div className="eyebrow">CONTA DA PLATAFORMA</div>
-    {auth.user ? <>
+    {auth.recovering ? <>
+      <h2>Nova senha</h2>
+      <label>Digite a nova senha<input type={show ? 'text' : 'password'} value={newPass} onChange={e => setNewPass(e.target.value)} /></label>
+      {msg && <p style={{ color: '#ffb74d' }}>{msg}</p>}
+      <button className="primary full" disabled={busy} onClick={async () => { if (newPass.length < 6) { setMsg('Use pelo menos 6 caracteres.'); return; } setBusy(true); const r = await auth.updatePassword(newPass); setBusy(false); if (r) setMsg(r); else onClose(); }}>Salvar nova senha</button>
+    </> : auth.user ? <>
       <h2>{auth.name}</h2>
       <p>{auth.user.email}<br />Função: {auth.profile?.role === 'owner' ? 'proprietário' : 'membro'}</p>
       <button className="primary full" onClick={async () => { await auth.signOut(); onClose(); }}>Sair</button>
@@ -108,6 +124,7 @@ export function AuthModal({ auth, onClose }: { auth: Auth; onClose: () => void }
       </>}
       {msg && <p style={{ color: '#ffb74d' }}>{msg}</p>}
       <button className="primary full" disabled={busy} onClick={submit}>{busy ? 'Aguarde...' : mode === 'in' ? 'Entrar' : 'Criar conta'}</button>
+      {mode === 'in' && <small style={{ cursor: 'pointer', display: 'block' }} onClick={async () => { if (!email.includes('@')) { setMsg('Digite seu e-mail acima e clique em "Esqueci a senha" de novo.'); return; } const r = await auth.resetPassword(email); setMsg(r || 'Enviamos um link para o seu e-mail. Abra-o neste aparelho para criar a nova senha.'); }}>Esqueci a senha</small>}
       <small style={{ cursor: 'pointer' }} onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setMsg(''); }}>{mode === 'in' ? 'Ainda não tem conta? Criar conta' : 'Já tenho conta. Entrar'}</small>
     </>}
   </div></div>;
