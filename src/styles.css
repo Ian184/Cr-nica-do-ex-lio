@@ -74,3 +74,7 @@
 .bar-ctl{display:flex;gap:4px;align-items:center}
 .bar-ctl input{width:52px!important;text-align:center}
 .bar-ctl button{padding:0 8px;cursor:pointer}
+
+.publish-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#ffffff0a;border:1px solid #ffffff1c;border-radius:12px;padding:10px 14px;margin:0 0 18px}
+.publish-bar span{flex:1;min-width:200px;color:#cfc9bd;font-size:13px}
+.publish-bar small{width:100%;color:#9a958b}

@@ -95,3 +95,11 @@
 - Mesa: o mestre pode liberar "Jogadores podem pôr tokens, imagens e fichas"; o que o jogador põe fica sendo dele (ele move e apaga).
 - Mesa: ficha pública/privada por personagem e painel "Fichas da mesa" (mestre vê todas; jogadores veem as próprias e as públicas).
 - Dados: animação de dado rolando para toda rolagem; CRÍTICO redesenhado (dado dourado, explosão e título), clique para fechar.
+
+## 2.3 — Cargos e "Todas as fichas"
+- Cargos: Padrão (member), Mestre (moderator), Administrador (admin), Proprietário (owner). Mestre acessa Editor de páginas, Sistemas e Editor de fichas; Administrador acessa todo o Modo Deus, menos Configurações; Proprietário tudo.
+- Configurações > "Contas e cargos": lista as contas (nome, e-mail, último acesso) e troca o cargo de cada uma (só o proprietário).
+- Botão "Publicar para todos" saiu das Configurações e virou uma barra no topo do Modo Deus (Mestre e Administrador também publicam). Aviso se outra pessoa publicou antes de você.
+- Fichas > "Todas as fichas": proprietário, administradores e mestres veem as fichas salvas por qualquer pessoa (somente leitura), com busca.
+- Segurança no banco (RLS/funções): publicar conteúdo = proprietário/administrador/mestre; excluir mídia = proprietário/administrador; trocar cargo = só proprietário.
+- Rodar `supabase/migration_v2_3.sql` (ajusta também a trava de cargo para permitir a troca pela função segura).

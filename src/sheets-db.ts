@@ -24,3 +24,10 @@ export async function deleteSheet(id: string): Promise<string> {
   const { error } = await supabase!.from('character_sheets').delete().eq('id', id);
   return error ? error.message : '';
 }
+
+export type StaffSheet = MySheet & { user_id: string; username: string | null };
+export async function staffListSheets(): Promise<{ error: string; rows: StaffSheet[] }> {
+  if (!supabase) return { error: 'Sem conexão.', rows: [] };
+  const { data, error } = await supabase.rpc('staff_list_sheets');
+  return error ? { error: error.message, rows: [] } : { error: '', rows: (data as StaffSheet[]) || [] };
+}

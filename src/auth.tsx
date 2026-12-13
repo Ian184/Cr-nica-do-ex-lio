@@ -3,6 +3,15 @@ import type { User } from '@supabase/supabase-js';
 import { X, Lock, Eye, EyeOff } from 'lucide-react';
 import { supabase } from './supabase';
 
+export const ROLE_LABEL: Record<string, string> = { member: 'Padrão', moderator: 'Mestre', admin: 'Administrador', owner: 'Proprietário' };
+export const GOD_TABS_ALL = ['overview', 'appearance', 'pages', 'systems', 'content', 'community', 'sheet', 'media', 'settings'];
+// Abas do Modo Deus por cargo: Mestre = páginas, sistemas e fichas; Administrador = tudo, menos Configurações.
+export function godTabsFor(role: string, configured: boolean): string[] {
+  if (!configured || role === 'owner') return GOD_TABS_ALL;
+  if (role === 'admin') return GOD_TABS_ALL.filter(t => t !== 'settings');
+  if (role === 'moderator') return ['pages', 'systems', 'sheet'];
+  return [];
+}
 type Profile = { username: string | null; role: string } | null;
 type LogRow = { username: string | null; event: string; created_at: string };
 
@@ -41,7 +50,10 @@ export function useAuth() {
   const configured = !!supabase;
   return {
     configured, ready, user, profile, privateSite, recovering,
+    role: profile?.role ?? '',
     isOwner: !configured || profile?.role === 'owner',
+    isAdmin: !configured || profile?.role === 'owner' || profile?.role === 'admin',
+    isEditor: !configured || profile?.role === 'owner' || profile?.role === 'admin' || profile?.role === 'moderator',
     locked: configured && ready && privateSite && !user,
     name: profile?.username || user?.email || '',
     async signIn(email: string, password: string) {
@@ -111,7 +123,7 @@ export function AuthModal({ auth, onClose }: { auth: Auth; onClose: () => void }
       <button className="primary full" disabled={busy} onClick={async () => { if (newPass.length < 6) { setMsg('Use pelo menos 6 caracteres.'); return; } setBusy(true); const r = await auth.updatePassword(newPass); setBusy(false); if (r) setMsg(r); else onClose(); }}>Salvar nova senha</button>
     </> : auth.user ? <>
       <h2>{auth.name}</h2>
-      <p>{auth.user.email}<br />Função: {auth.profile?.role === 'owner' ? 'proprietário' : 'membro'}</p>
+      <p>{auth.user.email}<br />Cargo: {ROLE_LABEL[auth.profile?.role || 'member'] || 'Padrão'}</p>
       <button className="primary full" onClick={async () => { await auth.signOut(); onClose(); }}>Sair</button>
     </> : <>
       <h2>{mode === 'in' ? 'Entrar' : 'Criar conta'}</h2>
@@ -138,27 +150,76 @@ export function LockCard({ onOpen }: { onOpen: () => void }) {
   </div></main>;
 }
 
-export function AdminAccess({ auth, unpublished, onPublish, onReload }: { auth: Auth; unpublished: boolean; onPublish: () => Promise<string>; onReload: () => Promise<string> }) {
-  const [log, setLog] = useState<LogRow[]>([]);
+export function PublishBar({ unpublished, onPublish, onReload }: { unpublished: boolean; onPublish: () => Promise<string>; onReload: () => Promise<string> }) {
   const [msg, setMsg] = useState('');
-  const [pub, setPub] = useState('');
   const [work, setWork] = useState(false);
-  useEffect(() => { if (auth.configured && auth.isOwner) auth.loadLog().then(setLog); }, [auth.user?.id]);
-  if (!auth.configured) return <div className="panel"><h2>Acesso e privacidade</h2><p>Conexão com o Supabase não configurada (.env).</p></div>;
+  return <div className="publish-bar">
+    <span>{unpublished ? 'Há alterações que só você vê neste navegador.' : 'Tudo igual ao que está publicado.'}</span>
+    <button className="primary" disabled={work} onClick={async () => { setWork(true); setMsg('Publicando...'); const e = await onPublish(); setMsg(e || 'Publicado! Todos veem a versão nova ao recarregar o site.'); setWork(false); }}>Publicar para todos</button>
+    <button className="secondary" disabled={work} onClick={async () => { if (!window.confirm('Isso troca o que está aqui pelo que foi publicado. Continuar?')) return; setMsg((await onReload()) || 'Versão publicada carregada.'); }}>Carregar versão publicada</button>
+    {msg && <small>{msg}</small>}
+  </div>;
+}
+
+type Acc = { id: string; email: string; username: string | null; role: string; created_at: string; last_login: string | null };
+export function AccountsAdmin({ auth }: { auth: Auth }) {
+  const [rows, setRows] = useState<Acc[]>([]);
+  const [q, setQ] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    if (!supabase) return;
+    setBusy(true); setMsg('');
+    const { data, error } = await supabase.rpc('admin_list_accounts');
+    setBusy(false);
+    if (error) { setMsg('Não consegui listar as contas: ' + error.message + ' (a migração v2.3 foi executada?)'); return; }
+    setRows((data as Acc[]) || []);
+  };
+  useEffect(() => { if (auth.configured && auth.isOwner) load(); }, [auth.user?.id]);
+  const change = async (r: Acc, role: string) => {
+    const { error } = await supabase!.rpc('admin_set_role', { target: r.id, new_role: role });
+    if (error) { setMsg(error.message); return; }
+    setRows(a => a.map(x => (x.id === r.id ? { ...x, role } : x)));
+    setMsg(`${r.username || r.email} agora é ${ROLE_LABEL[role]}.`);
+  };
+  const shown = rows.filter(r => ((r.username || '') + ' ' + r.email).toLowerCase().includes(q.toLowerCase()));
   return <div className="panel" style={{ marginTop: 16 }}>
-    <h2>Acesso e privacidade</h2>
-    <p>Site privado: {auth.privateSite ? 'LIGADO — só quem tem conta entra (os outros veem só a página inicial).' : 'DESLIGADO — qualquer pessoa pode navegar.'}</p>
-    <button className="primary" onClick={async () => { const ok = await auth.setPrivate(!auth.privateSite); setMsg(ok ? '' : 'Não foi possível alterar. Você precisa estar logado como proprietário.'); }}>{auth.privateSite ? 'Desligar modo privado' : 'Ligar modo privado'}</button>
+    <h2>Contas e cargos</h2>
+    <p>Padrão: usa o site. Mestre: edita páginas, sistemas e fichas. Administrador: todo o Modo Deus, menos Configurações.</p>
+    <div style={{ display: 'flex', gap: 8, margin: '10px 0', flexWrap: 'wrap' }}>
+      <input placeholder="Buscar conta..." value={q} onChange={e => setQ(e.target.value)} style={{ minWidth: 220 }} />
+      <button className="secondary" disabled={busy} onClick={load}>{busy ? 'Carregando...' : 'Atualizar'}</button>
+    </div>
     {msg && <p style={{ color: '#ffb74d' }}>{msg}</p>}
-    <h3 style={{ marginTop: 20 }}>Conteúdo do site (para todos verem)</h3>
-    <p>{unpublished ? 'Há alterações que só você vê neste navegador.' : 'O que você vê é igual ao que está publicado.'}</p>
-    <button className="primary" disabled={work} onClick={async () => { setWork(true); setPub('Publicando...'); const e = await onPublish(); setPub(e || 'Publicado! Todos já veem a versão nova ao recarregar o site.'); setWork(false); }}>Publicar para todos</button>{' '}
-    <button className="secondary" disabled={work} onClick={async () => { if (!window.confirm('Isso troca o que está aqui pelo que foi publicado. Continuar?')) return; setPub((await onReload()) || 'Versão publicada carregada.'); }}>Carregar versão publicada</button>
-    {pub && <p>{pub}</p>}
-    <h3 style={{ marginTop: 20 }}>Quem entrou (últimos 50)</h3>
-    <button className="secondary" onClick={() => auth.loadLog().then(setLog)}>Atualizar</button>
-    <div style={{ maxHeight: 260, overflow: 'auto', marginTop: 8 }}>
-      {log.length === 0 ? <p className="muted">Nenhum acesso registrado ainda.</p> : log.map((r, i) => <div key={i} style={{ padding: '4px 0', borderBottom: '1px solid #ffffff12' }}>{r.username || '(sem nome)'} · {new Date(r.created_at).toLocaleString('pt-BR')}</div>)}
+    <div style={{ maxHeight: 360, overflow: 'auto' }}>
+      {shown.map(r => <div key={r.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #ffffff12', flexWrap: 'wrap' }}>
+        <div style={{ flex: 1, minWidth: 180 }}><b>{r.username || '(sem nome)'}</b><br /><small className="muted">{r.email}{r.last_login ? ' · último acesso ' + new Date(r.last_login).toLocaleDateString('pt-BR') : ''}</small></div>
+        {r.role === 'owner' || r.id === auth.user?.id
+          ? <span>{ROLE_LABEL[r.role] || r.role}</span>
+          : <select value={r.role} onChange={e => change(r, e.target.value)}><option value="member">Padrão</option><option value="moderator">Mestre</option><option value="admin">Administrador</option></select>}
+      </div>)}
+      {!busy && shown.length === 0 && <p className="muted">Nenhuma conta encontrada.</p>}
     </div>
   </div>;
+}
+
+export function AdminAccess({ auth }: { auth: Auth }) {
+  const [log, setLog] = useState<LogRow[]>([]);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { if (auth.configured && auth.isOwner) auth.loadLog().then(setLog); }, [auth.user?.id]);
+  if (!auth.configured) return <div className="panel"><h2>Acesso e privacidade</h2><p>Conexão com o Supabase não configurada (.env).</p></div>;
+  return <>
+    <div className="panel" style={{ marginTop: 16 }}>
+      <h2>Acesso e privacidade</h2>
+      <p>Site privado: {auth.privateSite ? 'LIGADO — só quem tem conta entra (os outros veem só a página inicial).' : 'DESLIGADO — qualquer pessoa pode navegar.'}</p>
+      <button className="primary" onClick={async () => { const ok = await auth.setPrivate(!auth.privateSite); setMsg(ok ? '' : 'Não foi possível alterar. Você precisa estar logado como proprietário.'); }}>{auth.privateSite ? 'Desligar modo privado' : 'Ligar modo privado'}</button>
+      {msg && <p style={{ color: '#ffb74d' }}>{msg}</p>}
+      <h3 style={{ marginTop: 20 }}>Quem entrou (últimos 50)</h3>
+      <button className="secondary" onClick={() => auth.loadLog().then(setLog)}>Atualizar</button>
+      <div style={{ maxHeight: 260, overflow: 'auto', marginTop: 8 }}>
+        {log.length === 0 ? <p className="muted">Nenhum acesso registrado ainda.</p> : log.map((r, i) => <div key={i} style={{ padding: '4px 0', borderBottom: '1px solid #ffffff12' }}>{r.username || '(sem nome)'} · {new Date(r.created_at).toLocaleString('pt-BR')}</div>)}
+      </div>
+    </div>
+    <AccountsAdmin auth={auth} />
+  </>;
 }
