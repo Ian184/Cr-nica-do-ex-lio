@@ -74,3 +74,29 @@
 .mesa-calc .keys button{justify-content:center;padding:8px 0;font-size:14px}
 .mesa-dice .fx{flex:1;min-width:0;background:#0008;border:1px solid #ffffff30;color:#fff;border-radius:6px;padding:4px 6px}
 @media(max-width:760px){.mesa-calc{bottom:auto;top:56px}}
+
+/* v2.2 dado animado, selecao, paineis */
+.rollfx{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+.rollfx.crit{pointer-events:auto;cursor:pointer;background:radial-gradient(circle at center,#000a 0%,#000e 100%)}
+.die-wrap{position:relative;width:130px;height:130px}
+.rollfx.crit .die-wrap{width:230px;height:230px}
+.die-svg{width:100%;height:100%;overflow:visible}
+.die-svg rect,.die-svg polygon{fill:#1d2230;stroke:var(--accent,#c9a24b);stroke-width:4}
+.die-svg .die-in{fill:none;stroke:var(--accent,#c9a24b);stroke-width:2;opacity:.45}
+.die-svg text{fill:#fff;font-weight:800;font-family:'DM Sans',sans-serif}
+.rollfx.crit .die-svg rect,.rollfx.crit .die-svg polygon{stroke:#ffd54f;filter:drop-shadow(0 0 16px #ffb300)}
+.rollfx.rolling .die-wrap{animation:tumble .85s cubic-bezier(.2,.8,.3,1) both}
+.rollfx.landed .die-wrap{animation:land .38s ease-out}
+.rollfx-text{margin-top:14px;background:#000c;padding:8px 14px;border-radius:10px;font-size:15px;text-align:center;max-width:90%}
+.crit-title{display:block;font-size:clamp(34px,7vw,72px);color:#ffd54f;letter-spacing:.12em;text-shadow:0 0 24px #ff9800;animation:pop .5s ease-out;margin-bottom:6px}
+.burst{position:absolute;left:50%;top:50%;width:0;height:0}
+.burst i{position:absolute;left:-3px;top:-9px;width:6px;height:18px;background:#ffd54f;border-radius:3px;transform:rotate(var(--a)) translateY(-90px);animation:burst .9s ease-out forwards}
+@keyframes tumble{0%{transform:translateY(-190px) rotate(0) scale(.5);opacity:0}35%{opacity:1}75%{transform:translateY(8px) rotate(560deg) scale(1.1)}100%{transform:translateY(0) rotate(720deg) scale(1)}}
+@keyframes land{0%{transform:scale(1.28)}60%{transform:scale(.95)}100%{transform:scale(1)}}
+@keyframes pop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}
+@keyframes burst{0%{transform:rotate(var(--a)) translateY(-90px) scaleY(.4);opacity:1}100%{transform:rotate(var(--a)) translateY(-230px) scaleY(1);opacity:0}}
+.mesa-marquee{position:absolute;border:1px dashed #4fc3f7;background:#4fc3f722;pointer-events:none;z-index:15}
+.mesa-sheets{right:10px;top:190px;width:230px;max-height:40%;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.mesa-sheets .srow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left}
+.mesa-sheets .srow small{color:#aaa}
+@media(max-width:760px){.mesa-sheets{top:56px}}

@@ -13,6 +13,16 @@ export function BlockBody({ b, value, canEdit, onChange }: { b: SheetBlock; valu
   if (b.type === 'field') return <div className="fake-field"><small>{b.title || 'Campo'}</small>{canEdit ? <input value={value} onChange={e => set(e.target.value)} /> : <span>{value}</span>}</div>;
   if (b.type === 'image') return <div className="fake-image">{b.content ? <img src={b.content} alt="" /> : <span>{b.title || 'Imagem'}</span>}</div>;
   if (b.type === 'check') return <label className="fake-check"><input type="checkbox" checked={value === '1'} disabled={!canEdit} onChange={e => set(e.target.checked ? '1' : '0')} /> {b.title || 'Marcar'}</label>;
+  if (b.type === 'bar') {
+    const [c, m] = (value || '0/0').split('/');
+    const cur = parseInt(c, 10) || 0, max = Math.max(0, parseInt(m, 10) || 0);
+    const pct = max > 0 ? Math.max(0, Math.min(100, (cur / max) * 100)) : 0;
+    const put = (nc: number, nm: number) => set(`${nc}/${nm}`);
+    return <div className="fake-bar"><small>{b.title || 'Barra'}</small>
+      <div className="bar-track"><div className="bar-fill" style={{ width: pct + '%' }} /><span>{cur} / {max}</span></div>
+      {canEdit && <div className="bar-ctl"><button onClick={() => put(cur - 1, max)}>−</button><input type="number" value={cur} onChange={e => put(parseInt(e.target.value, 10) || 0, max)} /><span>/</span><input type="number" value={max} onChange={e => put(cur, Math.max(0, parseInt(e.target.value, 10) || 0))} /><button onClick={() => put(cur + 1, max)}>+</button></div>}
+    </div>;
+  }
   if (b.type === 'counter') {
     const n = parseInt(value, 10) || 0;
     return <div className="fake-counter"><small>{b.title || 'Contador'}</small><div><button disabled={!canEdit} onClick={() => set(String(n - 1))}>−</button><b>{n}</b><button disabled={!canEdit} onClick={() => set(String(n + 1))}>+</button></div></div>;

@@ -87,3 +87,11 @@
 - Textos de RPG (seções do livro e blocos de texto das fichas): `# título`, `## médio`, `### pequeno`, `- lista`, `**negrito**`.
 - "Esqueci a senha": e-mail com link; ao voltar ao site abre a tela de nova senha.
 - Rodar `supabase/migration_v2_1.sql`.
+
+## 2.2 — Pedidos da galera (mesa)
+- Fichas: novo elemento "Barra" (valor atual/máximo, ex.: 20/20, com barra preenchida e botões −/+).
+- Mesa: atalhos Delete/Backspace (apaga), Ctrl+C/V/X (copiar, colar, recortar), Ctrl+Z (desfaz), Ctrl+A (seleciona tudo), Esc (limpa seleção). Valem para o mestre; jogador apaga só as próprias peças.
+- Mesa: seleção em grupo (botão ⬚ e arrastar uma caixa, ou Shift+arrastar; Shift/Ctrl+clique soma/tira); mover, travar, duplicar e apagar o grupo; envio de vários arquivos de uma vez.
+- Mesa: o mestre pode liberar "Jogadores podem pôr tokens, imagens e fichas"; o que o jogador põe fica sendo dele (ele move e apaga).
+- Mesa: ficha pública/privada por personagem e painel "Fichas da mesa" (mestre vê todas; jogadores veem as próprias e as públicas).
+- Dados: animação de dado rolando para toda rolagem; CRÍTICO redesenhado (dado dourado, explosão e título), clique para fechar.
