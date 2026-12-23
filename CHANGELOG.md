@@ -103,3 +103,6 @@
 - Fichas > "Todas as fichas": proprietário, administradores e mestres veem as fichas salvas por qualquer pessoa (somente leitura), com busca.
 - Segurança no banco (RLS/funções): publicar conteúdo = proprietário/administrador/mestre; excluir mídia = proprietário/administrador; trocar cargo = só proprietário.
 - Rodar `supabase/migration_v2_3.sql` (ajusta também a trava de cargo para permitir a troca pela função segura).
+
+## 2.3.1 — Cartões da página inicial editáveis
+- Modo Deus > Aparência: título e texto dos 3 cartões da página inicial e a frase do rodapé (cartão com título e texto vazios some). Os textos atuais são o padrão.
